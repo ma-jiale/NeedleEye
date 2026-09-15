@@ -1,16 +1,15 @@
 /**
- * V Studio · 前端核心控制器
- * 对齐即梦浅色视觉基准，支持四态流转、无感刷新与后台调度
+ * V Studio · 极简前端核心控制器
+ * 落实“非必要勿增加实体”：单输入框、素材自驱动、真实排队反馈、稳定任务卡与防重绘
  */
 
-let activeTaskId = null;
-let activeTaskStartTime = null;
-let currentPreviewMode = 'live'; // 'live', 'blank', 'frames', 'generating', 'completed'
+let currentLockedTaskId = null;
 let allTasksCache = [];
 let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
+let isSubmitting = false;
 
-// ==================== 1. 路由与视图切换 ====================
+// ==================== 1. 路由切换 ====================
 
 function switchNav(target) {
   const views = {
@@ -46,43 +45,18 @@ function switchNav(target) {
   });
 
   if (target === 'queue' || target === 'history') {
-    fetchTasks();
+    pollTasks();
   }
 }
 
-// ==================== 2. 创作模式切换 (文字生成 / 首尾帧) ====================
+// ==================== 2. 素材自驱动插槽交互 ====================
 
-function setCreationMode(mode) {
-  const btnText = document.getElementById('tab-mode-text');
-  const btnFrames = document.getElementById('tab-mode-frames');
-  const panelText = document.getElementById('panel-text-mode');
-  const panelFrames = document.getElementById('panel-frames-mode');
-
-  if (mode === 'text') {
-    btnText.className = 'px-6 py-2 rounded-full text-xs font-semibold bg-[#111111] text-white shadow-sm transition-all duration-200';
-    btnFrames.className = 'px-6 py-2 rounded-full text-xs font-medium text-gray-600 hover:text-gray-950 transition-all duration-200';
-    panelText.classList.remove('hidden');
-    panelFrames.classList.add('hidden');
-  } else {
-    btnFrames.className = 'px-6 py-2 rounded-full text-xs font-semibold bg-[#111111] text-white shadow-sm transition-all duration-200';
-    btnText.className = 'px-6 py-2 rounded-full text-xs font-medium text-gray-600 hover:text-gray-950 transition-all duration-200';
-    panelText.classList.add('hidden');
-    panelFrames.classList.remove('hidden');
-  }
-}
-
-// ==================== 3. 图片上传插槽处理 (首帧 / 尾帧) ====================
-
-function triggerImageUpload(type) {
-  if (type === 'first' && document.getElementById('panel-text-mode').classList.contains('hidden') === false) {
-    // 点击文字模式左侧参考内容，无缝切入首尾帧模式
-    setCreationMode('frames');
-  }
-  const input = document.getElementById(`file-${type}-frame`);
+function triggerPickImage(type) {
+  const input = document.getElementById(`file-${type}-input`);
   if (input) input.click();
 }
 
-function handleFileSelected(event, type) {
+function onImageSelected(event, type) {
   const file = event.target.files[0];
   if (!file) return;
 
@@ -96,200 +70,344 @@ function handleFileSelected(event, type) {
     const dataUrl = e.target.result;
     if (type === 'first') {
       firstFrameDataUrl = dataUrl;
-      document.getElementById('img-first-preview').src = dataUrl;
-      document.getElementById('preview-first-box').classList.remove('hidden');
-      document.getElementById('placeholder-first-box').classList.add('hidden');
+      document.getElementById('thumb-first-img').src = dataUrl;
+      document.getElementById('thumb-first-box').classList.remove('hidden');
+      document.getElementById('btn-add-initial-image').classList.add('hidden');
+      document.getElementById('thumbnails-strip').classList.remove('hidden');
+      document.getElementById('input-prompt').placeholder = '描述希望画面如何运动、镜头如何变化。';
     } else {
       lastFrameDataUrl = dataUrl;
-      document.getElementById('img-last-preview').src = dataUrl;
-      document.getElementById('preview-last-box').classList.remove('hidden');
-      document.getElementById('placeholder-last-box').classList.add('hidden');
+      document.getElementById('thumb-last-img').src = dataUrl;
+      document.getElementById('thumb-last-box').classList.remove('hidden');
+      document.getElementById('slot-add-last').classList.add('hidden');
     }
+    validateMediaState();
   };
   reader.readAsDataURL(file);
 }
 
-function removeFrame(event, type) {
-  event.stopPropagation();
+function removeImage(type) {
   if (type === 'first') {
     firstFrameDataUrl = null;
-    document.getElementById('file-first-frame').value = '';
-    document.getElementById('preview-first-box').classList.add('hidden');
-    document.getElementById('placeholder-first-box').classList.remove('hidden');
+    document.getElementById('file-first-input').value = '';
+    document.getElementById('thumb-first-box').classList.add('hidden');
   } else {
     lastFrameDataUrl = null;
-    document.getElementById('file-last-frame').value = '';
-    document.getElementById('preview-last-box').classList.add('hidden');
-    document.getElementById('placeholder-last-box').classList.remove('hidden');
+    document.getElementById('file-last-input').value = '';
+    document.getElementById('thumb-last-box').classList.add('hidden');
+    document.getElementById('slot-add-last').classList.remove('hidden');
   }
+
+  validateMediaState();
 }
 
-// ==================== 4. 参数与提示词工具 ====================
+function validateMediaState() {
+  const errorMsg = document.getElementById('media-error-msg');
+  const submitBtn = document.getElementById('btn-submit-task');
+  const initialBtn = document.getElementById('btn-add-initial-image');
+  const strip = document.getElementById('thumbnails-strip');
 
-function toggleAdvancedSettings() {
-  const menu = document.getElementById('menu-advanced-settings');
-  menu.classList.toggle('hidden');
-}
+  // 若移除了首帧，但仍留有尾帧 -> 异常阻断态
+  if (!firstFrameDataUrl && lastFrameDataUrl) {
+    errorMsg.classList.remove('hidden');
+    submitBtn.disabled = true;
+    return false;
+  }
 
-function randomizeSeed() {
-  const seed = Math.floor(Math.random() * 1000000);
-  document.getElementById('param-seed').value = seed;
-}
+  errorMsg.classList.add('hidden');
 
-function applyPromptIdea(text) {
-  const isFrameMode = !document.getElementById('panel-frames-mode').classList.contains('hidden');
-  if (isFrameMode) {
-    document.getElementById('input-prompt-frames').value = text;
-    document.getElementById('input-prompt-frames').focus();
+  // 若无任何图片 -> 恢复纯文本模式
+  if (!firstFrameDataUrl && !lastFrameDataUrl) {
+    strip.classList.add('hidden');
+    initialBtn.classList.remove('hidden');
+    document.getElementById('input-prompt').placeholder = '描述你想生成的视频，包括画面、动作和镜头变化。';
   } else {
-    document.getElementById('input-prompt').value = text;
-    document.getElementById('input-prompt').focus();
+    initialBtn.classList.add('hidden');
+    strip.classList.remove('hidden');
   }
+
+  submitBtn.disabled = false;
+  return true;
 }
 
-function formatSeconds(seconds) {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+// ==================== 3. 提示词填入防覆盖 ====================
+
+function insertPromptIdea(text) {
+  const input = document.getElementById('input-prompt');
+  const currentVal = input.value.trim();
+
+  if (!currentVal) {
+    input.value = text;
+  } else {
+    if (confirm('是否用该提示词替换当前输入内容？\n点击“取消”将追加到当前内容末尾。')) {
+      input.value = text;
+    } else {
+      input.value = currentVal + '，' + text;
+    }
+  }
+  input.focus();
 }
 
-// ==================== 5. 系统状态与后台轮询 ====================
+// ==================== 4. 提交创作任务 ====================
 
-async function fetchStatus() {
-  if (currentPreviewMode !== 'live') return;
+async function submitCreation() {
+  if (isSubmitting) return;
+
+  const promptInput = document.getElementById('input-prompt');
+  const prompt = promptInput.value.trim();
+
+  if (!prompt) {
+    promptInput.focus();
+    return;
+  }
+
+  if (!validateMediaState()) {
+    return;
+  }
+
+  isSubmitting = true;
+  const btn = document.getElementById('btn-submit-task');
+  btn.disabled = true;
+
+  const payload = {
+    prompt: prompt,
+    aspect_ratio: document.getElementById('param-aspect-ratio').value,
+    duration_seconds: 4,
+    short_edge: 768,
+    num_inference_steps: 35,
+    seed: Math.floor(Math.random() * 1000000)
+  };
 
   try {
-    const res = await fetch('/api/status');
-    if (!res.ok) return;
-    const data = await res.json();
+    const res = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
 
-    const dot = document.getElementById('engine-status-dot');
-    const text = document.getElementById('engine-status-text');
-    const pill = document.getElementById('engine-status-pill');
-
-    if (data.state === 'BUSY' || data.state === 'GENERATING') {
-      dot.className = 'w-2 h-2 rounded-full bg-blue-500 animate-ping';
-      text.innerText = 'MiniMax-H3 去噪中...';
-      pill.className = 'flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 shadow-xs';
-    } else if (data.state === 'STARTING') {
-      dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
-      text.innerText = '正在初始化模型权重...';
-      pill.className = 'flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 shadow-xs';
-    } else if (data.state === 'STOPPING') {
-      dot.className = 'w-2 h-2 rounded-full bg-amber-400';
-      text.innerText = '正在释放 GPU 显存...';
-      pill.className = 'flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium bg-gray-50 text-gray-600 border border-gray-200';
-    } else {
-      dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-      text.innerText = '引擎就绪 · 0 显存占用';
-      pill.className = 'flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium bg-white/90 text-gray-700 border border-gray-200/80 shadow-xs';
+    if (!res.ok) {
+      const err = await res.json();
+      alert(`提交未成功: ${err.detail || '未知错误'}`);
+      isSubmitting = false;
+      btn.disabled = false;
+      return;
     }
 
-    if (data.gpu && data.gpu.available) {
-      document.getElementById('modal-gpu-info').innerText = `${data.gpu.name} · 已用: ${(data.gpu.used_mb / 1024).toFixed(1)} / ${(data.gpu.total_mb / 1024).toFixed(1)} GiB (${data.gpu.util_percent || 0}% 负载)`;
+    const task = await res.json();
+    currentLockedTaskId = task.task_id;
+    try { localStorage.setItem('vstudio_active_task', task.task_id); } catch(e){}
+
+    // 展示并锁定单任务卡
+    showTaskCard(task);
+    await pollTasks();
+
+  } catch (err) {
+    alert(`网络连接异常: ${err}`);
+  } finally {
+    isSubmitting = false;
+    btn.disabled = false;
+  }
+}
+
+// ==================== 5. 单任务卡生命周期承接 ====================
+
+function showTaskCard(task) {
+  const card = document.getElementById('unified-task-card');
+  card.classList.remove('hidden');
+
+  document.getElementById('task-prompt-snippet').innerText = task.prompt;
+  document.getElementById('task-progress-box').classList.remove('hidden');
+  document.getElementById('task-player-box').classList.add('hidden');
+  document.getElementById('task-error-box').classList.add('hidden');
+  document.getElementById('task-stage-icon').innerText = '⏳';
+  document.getElementById('task-stage-text').innerText = '任务已进入队列...';
+}
+
+async function cancelCurrentTask() {
+  if (!currentLockedTaskId) return;
+  if (!confirm('确定要取消此生成任务吗？')) return;
+
+  try {
+    const res = await fetch(`/api/tasks/${currentLockedTaskId}/cancel`, { method: 'POST' });
+    if (res.ok) {
+      await pollTasks();
+    } else {
+      const err = await res.json();
+      alert(`取消失败: ${err.detail || '未知错误'}`);
     }
   } catch (err) {
-    console.warn('fetchStatus error:', err);
+    alert(`操作异常: ${err}`);
   }
 }
 
-async function fetchTasks() {
-  if (currentPreviewMode !== 'live') return;
+async function retryCurrentTask() {
+  if (!currentLockedTaskId) return;
+  const task = allTasksCache.find(t => t.task_id === currentLockedTaskId);
+  if (!task) return;
 
+  document.getElementById('input-prompt').value = task.prompt;
+  submitCreation();
+}
+
+function dismissTaskCard() {
+  document.getElementById('unified-task-card').classList.add('hidden');
+  currentLockedTaskId = null;
+  try { localStorage.removeItem('vstudio_active_task'); } catch(e){}
+}
+
+function recreateFromCurrentTask() {
+  if (!currentLockedTaskId) return;
+  recreateFromTask(currentLockedTaskId);
+}
+
+function recreateFromTask(taskId) {
+  const task = allTasksCache.find(t => t.task_id === taskId);
+  if (!task) return;
+
+  switchNav('create');
+  document.getElementById('input-prompt').value = task.prompt;
+  document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
+  
+  closeDetailModal();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.getElementById('input-prompt').focus();
+}
+
+// ==================== 6. 后台轮询与状态机更新 ====================
+
+async function pollTasks() {
   try {
     const res = await fetch('/api/tasks');
-    if (!res.ok) return;
+    if (!res.ok) {
+      document.getElementById('connection-warning').classList.remove('hidden');
+      return;
+    }
+    document.getElementById('connection-warning').classList.add('hidden');
+
     const tasks = await res.json();
     allTasksCache = tasks;
 
-    // Badges update
-    const pendingTasks = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
-    const completedTasks = tasks.filter(t => t.status === 'COMPLETED');
-    
-    const queueBadge = document.getElementById('queue-count-badge');
-    if (pendingTasks.length > 0) {
-      queueBadge.classList.remove('hidden');
-      queueBadge.innerText = pendingTasks.length;
+    const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+    const completed = tasks.filter(t => t.status === 'COMPLETED');
+
+    // 侧栏队列角标（仅在有待处理时显示）
+    const badge = document.getElementById('queue-count-badge');
+    if (pending.length > 0) {
+      badge.classList.remove('hidden');
+      badge.innerText = pending.length;
     } else {
-      queueBadge.classList.add('hidden');
+      badge.classList.add('hidden');
     }
 
-    const historyBadge = document.getElementById('history-count-badge');
-    historyBadge.innerText = completedTasks.length;
-    const historyTotal = document.getElementById('history-total-count');
-    if (historyTotal) historyTotal.innerText = `共 ${completedTasks.length} 个视频`;
-
-    // Active Task Card on Creation Page (生成中状态)
-    const currentActive = tasks.find(t => t.status === 'PROCESSING' || t.status === 'QUEUED');
-    const activeBox = document.getElementById('active-task-container');
-
-    if (currentActive) {
-      activeTaskId = currentActive.task_id;
-      activeBox.classList.remove('hidden');
-
-      document.getElementById('active-task-id').innerText = currentActive.task_id;
-      document.getElementById('active-prompt-display').innerText = currentActive.prompt;
-
-      if (!activeTaskStartTime && currentActive.started_at) {
-        activeTaskStartTime = currentActive.started_at;
-      }
-      if (activeTaskStartTime) {
-        const elapsed = Math.floor(Date.now() / 1000 - activeTaskStartTime);
-        document.getElementById('active-elapsed-time').innerText = `耗时: ${formatSeconds(elapsed)}`;
-      } else {
-        document.getElementById('active-elapsed-time').innerText = '排队中';
-      }
-
-      // Show Generating UI, hide completed UI
-      document.getElementById('active-generating-box').classList.remove('hidden');
-      document.getElementById('active-completed-box').classList.add('hidden');
-
-      const statusBadge = document.getElementById('active-badge-status');
-      const statusText = document.getElementById('active-text-status');
-
-      if (currentActive.status === 'QUEUED') {
-        statusBadge.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 flex items-center space-x-1.5';
-        statusText.innerText = '排队等待处理中 (#1)';
-        document.getElementById('active-step-desc').innerText = '等待 GPU 引擎空闲调度...';
-        document.getElementById('active-step-counter').innerText = '排队中';
-        document.getElementById('active-progress-bar').style.width = '15%';
-      } else {
-        statusBadge.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 flex items-center space-x-1.5';
-        statusText.innerText = '正在执行去噪生成...';
-        document.getElementById('active-step-desc').innerText = 'MiniMax-H3 FL2VA 正在流式推理...';
-        document.getElementById('active-step-counter').innerText = `${currentActive.progress || 35}%`;
-        document.getElementById('active-progress-bar').style.width = `${currentActive.progress || 35}%`;
-      }
-
-      // Live Log fetching
-      const logRes = await fetch(`/api/tasks/${currentActive.task_id}/log?tail_lines=25`);
-      if (logRes.ok) {
-        const logContent = await logRes.text();
-        document.getElementById('active-task-log-text').innerText = logContent || '正在准备推理环境...';
-      }
-    } else {
-      // If there is no active generating task, check if the previously active task just finished
-      if (activeTaskId) {
-        const finishedTask = tasks.find(t => t.task_id === activeTaskId && t.status === 'COMPLETED');
-        if (finishedTask) {
-          renderCompletedStateOnCard(finishedTask);
-        } else {
-          activeBox.classList.add('hidden');
+    // 自动恢复最近正在查看的任务
+    if (!currentLockedTaskId) {
+      try {
+        const saved = localStorage.getItem('vstudio_active_task');
+        if (saved && tasks.some(t => t.task_id === saved)) {
+          currentLockedTaskId = saved;
         }
+      } catch(e){}
+    }
+
+    // 如果还没有锁定任务，且当前有进行中任务，默认绑定最早的一个
+    if (!currentLockedTaskId && pending.length > 0) {
+      currentLockedTaskId = pending[0].task_id;
+    }
+
+    // 渲染创作页任务卡 (仅锁定当前任务，防跳动)
+    if (currentLockedTaskId) {
+      const lockedTask = tasks.find(t => t.task_id === currentLockedTaskId);
+      if (lockedTask) {
+        updateLockedTaskCard(lockedTask, pending);
       }
     }
 
-    // Render Recent Works (Creation Page) & History Grid (History Page)
-    renderRecentWorks(completedTasks.slice(0, 6));
-    renderQueuePage(pendingTasks, tasks.filter(t => t.status === 'FAILED' || t.status === 'CANCELLED'));
-    renderHistoryPage(completedTasks);
+    // 渲染最近作品 & 页面列表
+    renderRecentWorks(completed.slice(0, 6));
+    renderQueuePage(pending, tasks.filter(t => t.status === 'FAILED' || t.status === 'CANCELLED'));
+    renderHistoryPage(completed);
 
   } catch (err) {
-    console.warn('fetchTasks error:', err);
+    document.getElementById('connection-warning').classList.remove('hidden');
   }
 }
 
-// ==================== 6. 渲染方法 (组件与播放器安全挂载) ====================
+function updateLockedTaskCard(task, pendingTasks) {
+  const card = document.getElementById('unified-task-card');
+  card.classList.remove('hidden');
+
+  document.getElementById('task-prompt-snippet').innerText = task.prompt;
+
+  // 多任务队列引流提示
+  const otherCount = pendingTasks.filter(t => t.task_id !== task.task_id).length;
+  const linkOther = document.getElementById('link-other-tasks');
+  if (otherCount > 0) {
+    linkOther.classList.remove('hidden');
+    linkOther.innerText = `另有 ${otherCount} 个任务在队列中 →`;
+  } else {
+    linkOther.classList.add('hidden');
+  }
+
+  const stageIcon = document.getElementById('task-stage-icon');
+  const stageText = document.getElementById('task-stage-text');
+  const progressBox = document.getElementById('task-progress-box');
+  const playerBox = document.getElementById('task-player-box');
+  const errorBox = document.getElementById('task-error-box');
+
+  if (task.status === 'QUEUED') {
+    // 真实排队文案
+    const queueIndex = pendingTasks.findIndex(t => t.task_id === task.task_id);
+    stageIcon.innerText = '⏳';
+    stageText.innerText = queueIndex <= 0 ? '正在准备生成，轮到后会自动开始' : `前面还有 ${queueIndex} 个视频，轮到后会自动开始`;
+    progressBox.classList.remove('hidden');
+    playerBox.classList.add('hidden');
+    errorBox.classList.add('hidden');
+  } else if (task.status === 'PROCESSING') {
+    // 正在生成（无虚假百分比）
+    stageIcon.innerText = '✨';
+    stageText.innerText = '正在生成视频...';
+    progressBox.classList.remove('hidden');
+    playerBox.classList.add('hidden');
+    errorBox.classList.add('hidden');
+  } else if (task.status === 'COMPLETED') {
+    // 成片就地播放（防重绘）
+    stageIcon.innerText = '🎬';
+    stageText.innerText = '视频生成完成';
+    progressBox.classList.add('hidden');
+    errorBox.classList.add('hidden');
+    playerBox.classList.remove('hidden');
+
+    const player = document.getElementById('task-video-player');
+    const videoSrc = `/api/tasks/${task.task_id}/video`;
+    if (!player.src.endsWith(videoSrc)) {
+      player.src = videoSrc;
+    }
+
+    const downloadBtn = document.getElementById('btn-task-download');
+    downloadBtn.onclick = () => {
+      const a = document.createElement('a');
+      a.href = videoSrc;
+      a.download = `V-Studio-${task.task_id}.mp4`;
+      a.click();
+    };
+  } else if (task.status === 'FAILED') {
+    stageIcon.innerText = '❌';
+    stageText.innerText = '生成未成功';
+    progressBox.classList.add('hidden');
+    playerBox.classList.add('hidden');
+    errorBox.classList.remove('hidden');
+    document.getElementById('task-error-reason').innerText = task.error_message || '服务异常中断';
+  } else if (task.status === 'CANCELLED') {
+    stageIcon.innerText = '⏹';
+    stageText.innerText = '任务已取消';
+    progressBox.classList.add('hidden');
+    playerBox.classList.add('hidden');
+    errorBox.classList.remove('hidden');
+    document.getElementById('task-error-reason').innerText = '已取消本次生成';
+  }
+}
+
+// ==================== 7. 作品展示与详情弹层 ====================
 
 function renderRecentWorks(tasks) {
   const container = document.getElementById('recent-works-grid');
@@ -297,31 +415,28 @@ function renderRecentWorks(tasks) {
 
   if (tasks.length === 0) {
     container.innerHTML = `
-      <div class="col-span-3 text-center py-10 bg-white rounded-2xl border border-gray-100 text-gray-400 text-xs">
-        暂无已完成的生成作品，快在上方输入提示词开始创作吧！
+      <div class="col-span-3 text-center py-12 text-gray-400 text-xs">
+        生成的视频会保存在这里。
       </div>
     `;
     return;
   }
 
   container.innerHTML = tasks.map(t => {
-    const createdStr = new Date(t.created_at * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = formatRelativeTime(t.created_at);
     return `
-      <div class="bg-white rounded-2xl border border-gray-200/90 overflow-hidden card-shadow-hover transition group flex flex-col justify-between">
+      <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200/90 overflow-hidden card-shadow-hover transition cursor-pointer flex flex-col justify-between group">
         <div class="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
           <video src="/api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
-          <div class="absolute top-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-mono px-2 py-0.5 rounded-full">
-            ${t.duration_seconds || 4}s · ${t.aspect_ratio || '16:9'}
-          </div>
+          <span class="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-mono px-2 py-0.5 rounded-full">
+            ${t.duration_seconds || 4}s
+          </span>
         </div>
-        <div class="p-3.5 space-y-2">
-          <p class="text-xs font-semibold text-gray-800 line-clamp-2 leading-snug" title="${t.prompt}">${escapeHtml(t.prompt)}</p>
-          <div class="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-gray-100">
-            <span>${createdStr}</span>
-            <div class="flex items-center space-x-2">
-              <button onclick="reuseTaskParams('${t.task_id}')" class="text-gray-600 hover:text-black font-medium">复用</button>
-              <a href="/api/tasks/${t.task_id}/video" download="${t.task_id}.mp4" class="text-blue-600 hover:text-blue-800 font-medium">下载</a>
-            </div>
+        <div class="p-3 space-y-1.5">
+          <p class="text-xs font-semibold text-gray-900 line-clamp-1 leading-snug">${escapeHtml(t.prompt)}</p>
+          <div class="flex items-center justify-between text-[11px] text-gray-400">
+            <span>${timeStr}</span>
+            <span class="text-gray-500 group-hover:text-black transition">查看 ›</span>
           </div>
         </div>
       </div>
@@ -334,31 +449,22 @@ function renderHistoryPage(tasks) {
   if (!container) return;
 
   if (tasks.length === 0) {
-    container.innerHTML = '<div class="col-span-3 text-center py-16 text-gray-400 text-sm">暂无历史作品记录</div>';
+    container.innerHTML = '<div class="col-span-3 text-center py-16 text-gray-400 text-xs">生成的视频会保存在这里。</div>';
     return;
   }
 
   container.innerHTML = tasks.map(t => {
-    const createdStr = new Date(t.created_at * 1000).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const timeStr = formatRelativeTime(t.created_at);
     return `
-      <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden card-shadow space-y-3 p-3">
+      <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200 overflow-hidden card-shadow-hover transition cursor-pointer p-3 space-y-2.5">
         <div class="rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-          <video controls preload="metadata" class="w-full h-full object-contain">
-            <source src="/api/tasks/${t.task_id}/video" type="video/mp4">
-          </video>
+          <video src="/api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted></video>
         </div>
-        <div class="space-y-1.5 px-1">
-          <div class="flex items-center justify-between text-xs text-gray-400 font-mono">
-            <span>${t.task_id}</span>
-            <span>${createdStr}</span>
-          </div>
-          <p class="text-xs font-medium text-gray-800 line-clamp-2 leading-relaxed">${escapeHtml(t.prompt)}</p>
-          <div class="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
-            <span class="text-gray-500 font-mono text-[11px]">${t.aspect_ratio} · ${t.duration_seconds}s · Seed:${t.seed}</span>
-            <div class="flex items-center space-x-2">
-              <button onclick="reuseTaskParams('${t.task_id}')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition text-xs">复用</button>
-              <a href="/api/tasks/${t.task_id}/video" download="${t.task_id}.mp4" class="px-2.5 py-1 rounded-lg bg-black text-white hover:bg-gray-800 font-medium transition text-xs">下载</a>
-            </div>
+        <div class="space-y-1">
+          <p class="text-xs font-semibold text-gray-900 line-clamp-2 leading-relaxed">${escapeHtml(t.prompt)}</p>
+          <div class="flex items-center justify-between text-[11px] text-gray-400 pt-1 border-t border-gray-100">
+            <span>${timeStr}</span>
+            <span class="font-mono">${t.aspect_ratio || '16:9'}</span>
           </div>
         </div>
       </div>
@@ -383,13 +489,12 @@ function renderQueuePage(pending, finishedOrFailed) {
         <div class="space-y-1">
           <div class="flex items-center space-x-2">
             <span class="px-2 py-0.5 rounded text-[11px] font-bold ${isProcessing ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}">
-              ${isProcessing ? '执行中' : `排队 #${idx + 1}`}
+              ${isProcessing ? '正在生成' : `等待中 #${idx + 1}`}
             </span>
-            <span class="font-mono text-xs text-gray-500">${t.task_id}</span>
           </div>
           <p class="text-xs text-gray-800 font-medium line-clamp-1 max-w-xl">${escapeHtml(t.prompt)}</p>
         </div>
-        <button onclick="cancelTask('${t.task_id}')" class="text-xs text-red-500 hover:text-red-700 border border-red-200 hover:bg-red-50 px-3 py-1.5 rounded-full transition font-medium">
+        <button onclick="cancelTask('${t.task_id}')" class="text-xs text-gray-400 hover:text-red-500 border border-gray-200 hover:border-red-200 px-3 py-1.5 rounded-full transition">
           取消
         </button>
       </div>
@@ -399,16 +504,9 @@ function renderQueuePage(pending, finishedOrFailed) {
   finishedOrFailed.slice(0, 5).forEach(t => {
     const isFailed = t.status === 'FAILED';
     html += `
-      <div class="bg-white/80 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-75">
-        <div class="space-y-1">
-          <div class="flex items-center space-x-2">
-            <span class="px-2 py-0.5 rounded text-[10px] font-medium ${isFailed ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'}">
-              ${isFailed ? '失败' : '已取消'}
-            </span>
-            <span class="font-mono text-gray-400">${t.task_id}</span>
-          </div>
-          <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="text-red-500">${t.error_message || ''}</span></p>
-        </div>
+      <div class="bg-white/70 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-70">
+        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : '已取消'}</span></p>
+        <button onclick="recreateFromTask('${t.task_id}')" class="text-gray-500 hover:text-black">再次创作</button>
       </div>
     `;
   });
@@ -416,168 +514,75 @@ function renderQueuePage(pending, finishedOrFailed) {
   container.innerHTML = html;
 }
 
-// ==================== 7. 任务提交与操作 ====================
+// ==================== 8. 详情弹层与播放 ====================
 
-async function handleTaskSubmit() {
-  const isFrameMode = !document.getElementById('panel-frames-mode').classList.contains('hidden');
-  const promptInput = isFrameMode ? document.getElementById('input-prompt-frames') : document.getElementById('input-prompt');
-  const prompt = promptInput.value.trim();
-
-  if (!prompt) {
-    alert('请输入提示词描述！');
-    promptInput.focus();
-    return;
-  }
-
-  if (isFrameMode && !firstFrameDataUrl) {
-    alert('首尾帧模式需要至少上传首帧图片！');
-    return;
-  }
-
-  const btn = document.getElementById('btn-submit-task');
-  btn.disabled = true;
-
-  const payload = {
-    prompt: prompt,
-    aspect_ratio: document.getElementById('param-aspect-ratio').value,
-    duration_seconds: parseInt(document.getElementById('param-duration').value),
-    short_edge: 768,
-    num_inference_steps: parseInt(document.getElementById('param-steps').value),
-    seed: parseInt(document.getElementById('param-seed').value) || 42
-  };
-
-  try {
-    const res = await fetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-      const err = await res.json();
-      alert(`创建任务失败: ${err.detail || '未知错误'}`);
-      btn.disabled = false;
-      return;
-    }
-
-    const task = await res.json();
-    activeTaskId = task.task_id;
-    activeTaskStartTime = Date.now() / 1000;
-
-    // Smooth scroll to active task container
-    const activeBox = document.getElementById('active-task-container');
-    activeBox.classList.remove('hidden');
-    document.getElementById('active-generating-box').classList.remove('hidden');
-    document.getElementById('active-completed-box').classList.add('hidden');
-    document.getElementById('active-task-id').innerText = task.task_id;
-    document.getElementById('active-prompt-display').innerText = task.prompt;
-    document.getElementById('active-text-status').innerText = '排队入队成功...';
-
-    await fetchTasks();
-    await fetchStatus();
-  } catch (err) {
-    alert(`网络异常: ${err}`);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-async function cancelActiveTask() {
-  if (!activeTaskId) return;
-  await cancelTask(activeTaskId);
-}
-
-async function cancelTask(taskId) {
-  if (!confirm(`确定要取消任务 ${taskId} 吗？`)) return;
-  try {
-    const res = await fetch(`/api/tasks/${taskId}/cancel`, { method: 'POST' });
-    if (res.ok) {
-      await fetchTasks();
-      await fetchStatus();
-    } else {
-      const err = await res.json();
-      alert(`取消失败: ${err.detail || '未知错误'}`);
-    }
-  } catch (err) {
-    alert(`操作异常: ${err}`);
-  }
-}
-
-function reuseTaskParams(taskId) {
+function openDetailModal(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
   if (!task) return;
 
-  switchNav('create');
-  document.getElementById('input-prompt').value = task.prompt;
-  document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
-  document.getElementById('param-duration').value = task.duration_seconds || 4;
-  if (task.num_inference_steps) {
-    document.getElementById('param-steps').value = task.num_inference_steps;
-    document.getElementById('label-steps-val').innerText = task.num_inference_steps;
-  }
-  if (task.seed !== undefined) {
-    document.getElementById('param-seed').value = task.seed;
-  }
+  const modal = document.getElementById('modal-video-detail');
+  const player = document.getElementById('modal-detail-player');
+  const promptEl = document.getElementById('modal-detail-prompt');
+  const timeEl = document.getElementById('modal-detail-time');
+  const downloadBtn = document.getElementById('modal-btn-download');
+  const recreateBtn = document.getElementById('modal-btn-recreate');
+  const deleteBtn = document.getElementById('modal-btn-delete');
 
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const videoUrl = `/api/tasks/${task.task_id}/video`;
+  player.src = videoUrl;
+  promptEl.innerText = task.prompt;
+  timeEl.innerText = formatRelativeTime(task.created_at);
+
+  downloadBtn.onclick = () => {
+    const a = document.createElement('a');
+    a.href = videoUrl;
+    a.download = `V-Studio-${task.task_id}.mp4`;
+    a.click();
+  };
+
+  recreateBtn.onclick = () => recreateFromTask(task.task_id);
+
+  deleteBtn.onclick = async () => {
+    if (!confirm('确定要删除该作品吗？')) return;
+    try {
+      const res = await fetch(`/api/tasks/${task.task_id}`, { method: 'DELETE' });
+      if (res.ok) {
+        closeDetailModal();
+        await pollTasks();
+      }
+    } catch(e) {}
+  };
+
+  modal.classList.remove('hidden');
 }
 
-function reuseActiveParams() {
-  if (activeTaskId) {
-    reuseTaskParams(activeTaskId);
-  }
+function closeDetailModal() {
+  const modal = document.getElementById('modal-video-detail');
+  const player = document.getElementById('modal-detail-player');
+  if (player) player.pause();
+  modal.classList.add('hidden');
 }
 
-function closeActiveTaskCard() {
-  document.getElementById('active-task-container').classList.add('hidden');
-  activeTaskId = null;
-}
-
-function toggleActiveLogDrawer() {
-  const drawer = document.getElementById('active-log-drawer');
-  const arrow = document.getElementById('active-log-drawer-arrow');
-  drawer.classList.toggle('hidden');
-  arrow.innerText = drawer.classList.contains('hidden') ? '▸' : '▾';
-}
-
-async function stopEngine() {
-  if (!confirm('确定要立即释放 GPU 显存吗？这将安全终止推理进程并将显存回落至底噪。')) return;
+async function cancelTask(taskId) {
+  if (!confirm(`确定要取消此任务吗？`)) return;
   try {
-    const res = await fetch('/api/engine/stop', { method: 'POST' });
+    const res = await fetch(`/api/tasks/${taskId}/cancel`, { method: 'POST' });
     if (res.ok) {
-      alert('已触发释放显存！');
-      await fetchStatus();
-      await fetchTasks();
+      await pollTasks();
     }
-  } catch (err) {
-    alert(`操作异常: ${err}`);
-  }
+  } catch (err) {}
 }
 
-function toggleSettingsModal() {
-  const modal = document.getElementById('modal-settings');
-  modal.classList.toggle('hidden');
-}
+// ==================== 9. 工具函数 ====================
 
-async function saveSettings() {
-  const val = parseInt(document.getElementById('setting-idle-timeout').value);
-  if (!val || val < 60) {
-    alert('超时时间不能小于 60 秒');
-    return;
-  }
-  try {
-    const res = await fetch('/api/engine/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ timeout_seconds: val })
-    });
-    if (res.ok) {
-      document.getElementById('sidebar-idle-info').innerText = `${Math.round(val / 60)}m`;
-      toggleSettingsModal();
-    }
-  } catch (err) {
-    alert(`保存失败: ${err}`);
-  }
+function formatRelativeTime(timestamp) {
+  if (!timestamp) return '';
+  const now = Date.now() / 1000;
+  const diff = now - timestamp;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+  return new Date(timestamp * 1000).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 }
 
 function escapeHtml(str) {
@@ -585,109 +590,13 @@ function escapeHtml(str) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
-function renderCompletedStateOnCard(task) {
-  const activeBox = document.getElementById('active-task-container');
-  activeBox.classList.remove('hidden');
-
-  document.getElementById('active-generating-box').classList.add('hidden');
-  document.getElementById('active-completed-box').classList.remove('hidden');
-
-  document.getElementById('active-badge-status').className = 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 flex items-center space-x-1.5';
-  document.getElementById('active-text-status').innerText = '生成完成！';
-  document.getElementById('active-task-id').innerText = task.task_id;
-  document.getElementById('active-prompt-display').innerText = task.prompt;
-
-  const player = document.getElementById('active-video-player');
-  const videoUrl = `/api/tasks/${task.task_id}/video`;
-  if (player.src !== videoUrl) {
-    player.src = videoUrl;
-  }
-
-  const downloadBtn = document.getElementById('btn-active-download');
-  downloadBtn.onclick = () => {
-    const a = document.createElement('a');
-    a.href = videoUrl;
-    a.download = `${task.task_id}.mp4`;
-    a.click();
-  };
-}
-
-// ==================== 8. 状态设计确认与快速预览模式 ====================
-
-function previewDesignState(state) {
-  currentPreviewMode = state;
-
-  // Highlight preview switcher buttons
-  ['blank', 'frames', 'generating', 'completed', 'live'].forEach(s => {
-    const btn = document.getElementById(`preview-btn-${s}`);
-    if (btn) {
-      if (s === state) {
-        btn.className = 'px-3 py-1 rounded-full font-semibold bg-black text-white transition';
-      } else {
-        btn.className = 'px-3 py-1 rounded-full font-medium transition text-gray-700 hover:bg-gray-100';
-      }
-    }
-  });
-
-  switchNav('create');
-
-  if (state === 'blank') {
-    // 状态 1: 空白首页
-    setCreationMode('text');
-    document.getElementById('input-prompt').value = '';
-    document.getElementById('active-task-container').classList.add('hidden');
-  } else if (state === 'frames') {
-    // 状态 2: 首尾帧输入
-    setCreationMode('frames');
-    document.getElementById('input-prompt-frames').value = '两只小鸟在树梢对视鸣叫，镜头平滑拉远环绕，阳光透过树叶闪烁微光';
-    document.getElementById('active-task-container').classList.add('hidden');
-    // Sample frame preview
-    firstFrameDataUrl = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='225' viewBox='0 0 400 225'%3E%3Crect width='400' height='225' fill='%2338bdf8'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='18' fill='%23ffffff'%3E首帧图片示例 (Frame 0)%3C/text%3E%3C/svg%3E";
-    document.getElementById('img-first-preview').src = firstFrameDataUrl;
-    document.getElementById('preview-first-box').classList.remove('hidden');
-    document.getElementById('placeholder-first-box').classList.add('hidden');
-  } else if (state === 'generating') {
-    // 状态 3: 生成中
-    setCreationMode('text');
-    document.getElementById('input-prompt').value = '赛博朋克雨夜繁华街道，霓虹倒影，电影级柔和光影，4k画质超逼真';
-    const activeBox = document.getElementById('active-task-container');
-    activeBox.classList.remove('hidden');
-    document.getElementById('active-generating-box').classList.remove('hidden');
-    document.getElementById('active-completed-box').classList.add('hidden');
-
-    document.getElementById('active-badge-status').className = 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 flex items-center space-x-1.5';
-    document.getElementById('active-text-status').innerText = '正在执行去噪生成...';
-    document.getElementById('active-task-id').innerText = 'run-6c1b8c4ecfad';
-    document.getElementById('active-prompt-display').innerText = '赛博朋克雨夜繁华街道，霓虹倒影，电影级柔和光影，4k画质超逼真';
-    document.getElementById('active-elapsed-time').innerText = '耗时: 02:45';
-    document.getElementById('active-step-desc').innerText = 'MiniMax-H3 去噪第 18 / 35 步...';
-    document.getElementById('active-step-counter').innerText = '52%';
-    document.getElementById('active-progress-bar').style.width = '52%';
-    document.getElementById('active-task-log-text').innerText = '[2026-09-15 17:28:10] sglang.engine: Layerwise offloading 4 layers on H200\n[2026-09-15 17:28:15] Denoising step 18/35 (ETA: 120s)\n[2026-09-15 17:28:20] Peak VRAM: 18.2 GiB (Safe mode)';
-  } else if (state === 'completed') {
-    // 状态 4: 生成完成就地播放
-    setCreationMode('text');
-    document.getElementById('input-prompt').value = '一只小橘猫漫步在落日余晖的海滩上，微风拂动毛发，电影级柔和光影';
-    renderCompletedStateOnCard({
-      task_id: 'run-kRWD1b1P',
-      prompt: '一只小橘猫漫步在落日余晖的海滩上，微风拂动毛发，电影级柔和光影'
-    });
-  } else {
-    // 实时模式
-    fetchStatus();
-    fetchTasks();
-  }
-}
-
 // 快捷键支持 (Ctrl + Enter 提交)
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-    handleTaskSubmit();
+    submitCreation();
   }
 });
 
-// 初始化启动
-fetchStatus();
-fetchTasks();
-setInterval(fetchStatus, 3000);
-setInterval(fetchTasks, 4000);
+// 启动轮询
+pollTasks();
+setInterval(pollTasks, 3000);

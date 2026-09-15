@@ -1,4 +1,4 @@
-/* V Studio - 即梦浅色视觉基准样式 */
+/* V Studio - 极简浅色视觉基准样式 */
 :root {
   --bg-main: #f7f8fa;
   --bg-sidebar: #ffffff;
@@ -22,32 +22,40 @@ body {
 
 /* 顶部柔和环境光渐变 */
 .ambient-top-gradient {
-  background: radial-gradient(80% 120% at 50% 0%, rgba(224, 236, 255, 0.65) 0%, rgba(240, 244, 255, 0.3) 45%, rgba(247, 248, 250, 0) 100%);
+  background: radial-gradient(80% 120% at 50% 0%, rgba(228, 238, 255, 0.6) 0%, rgba(243, 246, 255, 0.25) 40%, rgba(247, 248, 250, 0) 100%);
 }
 
-/* 微弱噪点/网格质感 */
+/* 微弱噪点质感 */
 .subtle-texture {
-  background-image: radial-gradient(rgba(0, 0, 0, 0.03) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(0, 0, 0, 0.025) 1px, transparent 1px);
   background-size: 24px 24px;
+}
+
+/* 黑白像素风 Logo 点阵渲染 */
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  shape-rendering: crispEdges;
 }
 
 /* 即梦卡片高品质柔光投影 */
 .card-shadow {
-  box-shadow: 0 4px 24px -2px rgba(16, 24, 40, 0.05), 0 2px 6px -1px rgba(16, 24, 40, 0.02);
+  box-shadow: 0 4px 20px -2px rgba(16, 24, 40, 0.04), 0 2px 6px -1px rgba(16, 24, 40, 0.02);
 }
 
 .card-shadow-hover {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .card-shadow-hover:hover {
-  box-shadow: 0 12px 32px -4px rgba(16, 24, 40, 0.08), 0 4px 12px -2px rgba(16, 24, 40, 0.03);
+  box-shadow: 0 10px 28px -4px rgba(16, 24, 40, 0.07), 0 4px 10px -2px rgba(16, 24, 40, 0.03);
   transform: translateY(-1px);
 }
 
-/* 自定义滚动条 */
+/* 自定义纤细滚动条 */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-thumb {
   background: #d1d5db;
@@ -60,8 +68,8 @@ body {
   background: transparent;
 }
 
-/* 进度条流动动画 */
-@keyframes shimmer {
+/* 优雅平滑流动条 */
+@keyframes shimmerWave {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
 }
@@ -77,6 +85,6 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
-  animation: shimmer 1.8s infinite;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  animation: shimmerWave 2s infinite;
 }

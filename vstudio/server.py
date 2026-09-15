@@ -122,6 +122,16 @@ async def cancel_task(task_id: str):
     success = await engine_manager.cancel_task(task_id)
     return {"message": "Cancellation processed", "success": success, "task": task_queue.get(task_id)}
 
+@app.delete("/api/tasks/{task_id}")
+async def delete_task(task_id: str):
+    t = task_queue.get(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if t.status == TaskStatus.PROCESSING:
+        raise HTTPException(status_code=400, detail="正在运行中的任务不能直接删除，请先取消任务。")
+    success = task_queue.delete(task_id)
+    return {"message": "Task deleted successfully", "success": success}
+
 @app.get("/api/tasks/{task_id}/video")
 async def get_task_video(task_id: str):
     t = task_queue.get(task_id)
