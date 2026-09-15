@@ -112,7 +112,16 @@ class TaskQueue:
             task.completed_at = time.time()
             self._save()
 
+    def delete(self, task_id: str) -> bool:
+        """Deletes a task from the queue and storage."""
+        if task_id in self.tasks:
+            del self.tasks[task_id]
+            self._save()
+            return True
+        return False
+
     def clear(self):
         """Clears all tasks (useful for tests)."""
         self.tasks.clear()
         self._save()
+

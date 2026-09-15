@@ -3,21 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>V Studio · 智能视频创作平台</title>
+  <title>V Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="/static/styles.css">
   <script>
     tailwind.config = {
       theme: {
         extend: {
-          colors: {
-            brand: {
-              black: '#111111',
-              blue: '#1677ff',
-              graybg: '#f7f8fa',
-              border: '#e5e7eb'
-            }
-          },
           borderRadius: {
             '2xl': '16px',
             '3xl': '24px'
@@ -29,35 +21,38 @@
 </head>
 <body class="min-h-screen flex bg-[#f7f8fa] text-[#111827] antialiased select-none overflow-x-hidden">
 
-  <!-- Left Sidebar (白底，导航：创作 / 任务队列 / 历史作品) -->
-  <aside id="sidebar" class="w-56 bg-white border-r border-[#eaecf0] flex flex-col justify-between flex-shrink-0 z-30 transition-all duration-300">
-    <!-- Top Brand & Navigation -->
+  <!-- Left Sidebar (白底，纯净导航：创作 / 队列 / 作品) -->
+  <aside id="sidebar" class="w-52 bg-white border-r border-[#eaecf0] flex flex-col justify-between flex-shrink-0 z-30 transition-all duration-300">
     <div>
-      <!-- Brand Logo -->
-      <div class="h-16 flex items-center justify-between px-5 border-b border-gray-100">
+      <!-- Brand Logo (黑白像素风 Logo) -->
+      <div class="h-16 flex items-center px-5 border-b border-gray-100">
         <div class="flex items-center space-x-2.5">
-          <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 flex items-center justify-center text-white font-black text-base shadow-sm">
-            V
-          </div>
-          <div class="flex flex-col">
-            <span class="text-base font-bold text-gray-900 tracking-tight leading-none">V Studio</span>
-            <span class="text-[10px] text-gray-400 mt-1 font-medium tracking-wide">MiniMax H3 FL2VA</span>
-          </div>
-        </div>
-        <button id="sidebar-toggle" title="收起侧栏" class="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 transition text-sm">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path>
+          <!-- 8-Bit Pixel Art "V" Icon in Pure Black & White -->
+          <svg class="w-7 h-7 pixel-art flex-shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="24" height="24" rx="4" fill="#111111"/>
+            <!-- Pixel dots forming V -->
+            <rect x="4" y="5" width="2" height="3" fill="#ffffff"/>
+            <rect x="18" y="5" width="2" height="3" fill="#ffffff"/>
+            <rect x="6" y="8" width="2" height="3" fill="#ffffff"/>
+            <rect x="16" y="8" width="2" height="3" fill="#ffffff"/>
+            <rect x="8" y="11" width="2" height="3" fill="#ffffff"/>
+            <rect x="14" y="11" width="2" height="3" fill="#ffffff"/>
+            <rect x="10" y="14" width="4" height="3" fill="#ffffff"/>
+            <rect x="11" y="17" width="2" height="2" fill="#ffffff"/>
           </svg>
-        </button>
+          <span class="text-base font-bold text-gray-950 tracking-tight">V Studio</span>
+        </div>
       </div>
 
-      <!-- Navigation Links -->
+      <!-- Navigation (精简为 3 个功能入口，固定左对齐结构杜绝文字跳动) -->
       <nav class="p-3 space-y-1">
-        <button id="nav-create" onclick="switchNav('create')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-950 transition">
-          <svg class="w-4 h-4 text-gray-900" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/>
-          </svg>
-          <span>创作</span>
+        <button id="nav-create" onclick="switchNav('create')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-950 transition">
+          <div class="flex items-center space-x-3">
+            <svg class="w-4 h-4 text-gray-900" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/>
+            </svg>
+            <span>创作</span>
+          </div>
         </button>
 
         <button id="nav-queue" onclick="switchNav('queue')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition">
@@ -65,9 +60,10 @@
             <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
-            <span>任务队列</span>
+            <span>队列</span>
           </div>
-          <span id="queue-count-badge" class="hidden px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-amber-100 text-amber-700">0</span>
+          <!-- 仅在有待处理排队任务时显示角标 -->
+          <span id="queue-count-badge" class="hidden px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-100 text-amber-800">0</span>
         </button>
 
         <button id="nav-history" onclick="switchNav('history')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition">
@@ -75,253 +71,138 @@
             <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
             </svg>
-            <span>历史作品</span>
+            <span>作品</span>
           </div>
-          <span id="history-count-badge" class="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-gray-100 text-gray-500">0</span>
         </button>
       </nav>
+
     </div>
 
-    <!-- Bottom User & Scale-to-Zero Info -->
-    <div class="p-3 border-t border-gray-100 space-y-2">
-      <div class="p-2.5 rounded-xl bg-gray-50/80 border border-gray-100 text-[11px] space-y-1">
-        <div class="flex items-center justify-between text-gray-500">
-          <span>显存模式</span>
-          <span class="text-emerald-600 font-medium">Scale-to-Zero</span>
-        </div>
-        <div class="flex items-center justify-between text-gray-500">
-          <span>空闲自动释放</span>
-          <span id="sidebar-idle-info" class="text-gray-700 font-mono">15m</span>
-        </div>
-      </div>
-
-      <div class="flex items-center justify-between px-2 py-1.5">
-        <div class="flex items-center space-x-2">
-          <div class="w-7 h-7 rounded-full bg-gray-200 border border-gray-300 flex items-center justify-center text-xs font-semibold text-gray-700">
-            M
-          </div>
-          <div class="flex flex-col">
-            <span class="text-xs font-semibold text-gray-800">majiale</span>
-            <span class="text-[10px] text-gray-400">私人创作空间</span>
-          </div>
-        </div>
-        <button onclick="toggleSettingsModal()" title="系统偏好设置" class="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-          </svg>
-        </button>
-      </div>
+    <!-- Bottom Placeholder (纯净留白，无冗余运维信息) -->
+    <div class="p-4 text-[11px] text-gray-400">
+      <span>V Studio 1.0</span>
     </div>
   </aside>
 
-  <!-- Main View Area (带有顶部浅蓝渐变与质感) -->
+  <!-- Main View Area (顶部浅蓝柔和渐变与质感) -->
   <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto relative ambient-top-gradient subtle-texture">
     
-    <!-- Top Header (极简顶栏：右侧状态指示与用户按钮) -->
-    <header class="h-16 flex items-center justify-between px-8 z-20 flex-shrink-0">
+    <!-- Top Bar (静默顶栏，无干扰按钮) -->
+    <header class="h-12 flex items-center justify-between px-8 z-20 flex-shrink-0">
       <div class="flex items-center space-x-3">
-        <!-- 移动端侧栏呼出按钮 -->
-        <button id="mobile-menu-btn" class="md:hidden text-gray-600 p-2 rounded-lg hover:bg-gray-100">
+        <button id="mobile-menu-btn" class="md:hidden text-gray-600 p-1.5 rounded-lg hover:bg-gray-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
           </svg>
         </button>
       </div>
-
-      <!-- Right Header Actions -->
-      <div class="flex items-center space-x-3">
-        <!-- Engine Status Pill Badge -->
-        <div id="engine-status-pill" class="flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium bg-white/90 border border-gray-200/80 shadow-xs backdrop-blur-sm">
-          <span id="engine-status-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
-          <span id="engine-status-text" class="text-gray-600">正在检查引擎...</span>
-        </div>
-
-        <!-- Stop / Release VRAM Button -->
-        <button onclick="stopEngine()" title="释放 GPU 显存回落至 Scale-to-Zero" class="text-xs px-3 py-1 rounded-full border border-gray-200 bg-white/90 hover:bg-gray-50 text-gray-700 shadow-xs transition flex items-center space-x-1 font-medium">
-          <span>⚡ 释放显存</span>
-        </button>
-
-        <!-- Quick Settings Icon -->
-        <button onclick="toggleSettingsModal()" class="w-8 h-8 rounded-full bg-white/90 border border-gray-200 flex items-center justify-center text-gray-600 hover:text-gray-900 shadow-xs transition">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-          </svg>
-        </button>
-
-        <!-- User Entry Button -->
-        <button class="px-4 py-1.5 rounded-full bg-white/90 border border-gray-200 text-xs font-semibold text-gray-800 hover:bg-gray-50 shadow-xs transition">
-          majiale
-        </button>
+      <!-- 仅在服务断网或异常时显现轻微提示 -->
+      <div id="connection-warning" class="hidden text-xs text-red-500 font-medium flex items-center space-x-1">
+        <span>● 服务连接中断</span>
       </div>
     </header>
 
     <!-- Main Container -->
-    <main class="flex-1 px-4 sm:px-8 pb-20 max-w-5xl w-full mx-auto flex flex-col items-center">
+    <main class="flex-1 px-4 sm:px-8 pb-20 max-w-4xl w-full mx-auto flex flex-col items-center">
 
       <!-- ==================== 1. 创作视图 (Creation View) ==================== -->
       <section id="view-create" class="w-full flex flex-col items-center pt-6 sm:pt-10">
 
-        <!-- Centered Welcome Title (贴近截图：「你好，今天想要创作什么？」) -->
+        <!-- 居中欢迎语 -->
         <h1 class="text-2xl sm:text-3xl font-bold text-gray-950 tracking-tight text-center mb-6">
           你好，今天想要创作什么？
         </h1>
 
-        <!-- Mode Toggle (黑色胶囊选中态：「文字生成」「首尾帧」) -->
-        <div class="inline-flex p-1 bg-[#f2f3f5] rounded-full mb-6 border border-gray-200/60 shadow-xs">
-          <button id="tab-mode-text" onclick="setCreationMode('text')" class="px-6 py-2 rounded-full text-xs font-semibold bg-[#111111] text-white shadow-sm transition-all duration-200">
-            文字生成
-          </button>
-          <button id="tab-mode-frames" onclick="setCreationMode('frames')" class="px-6 py-2 rounded-full text-xs font-medium text-gray-600 hover:text-gray-950 transition-all duration-200">
-            首尾帧
-          </button>
-        </div>
-
-        <!-- Main Creation Card (大尺寸白色圆角输入框，浅边框，弱阴影) -->
+        <!-- 单一创作主卡片 (素材自驱动：文字 -> 首帧 -> 首尾帧) -->
         <div class="w-full max-w-3xl bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 card-shadow transition-all relative">
           
-          <!-- Mode 1: Text-to-Video Area (大面积 Prompt 输入与左侧参考入口) -->
-          <div id="panel-text-mode" class="flex flex-col sm:flex-row gap-4 mb-4">
-            <!-- Left Reference Entrance (贴近截图左侧灰底槽位) -->
-            <div onclick="triggerImageUpload('first')" title="添加参考图片或首帧" class="w-full sm:w-20 h-20 rounded-2xl bg-gray-50/90 border border-dashed border-gray-300 hover:border-gray-400 hover:bg-gray-100 flex flex-col items-center justify-center text-gray-400 hover:text-gray-600 cursor-pointer transition flex-shrink-0 group">
-              <svg class="w-5 h-5 mb-1 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-              </svg>
-              <span class="text-[11px] font-medium text-gray-500">参考内容</span>
-            </div>
-
-            <!-- Main Prompt Textarea -->
-            <div class="flex-1 relative">
-              <textarea id="input-prompt" rows="3" placeholder="描述你想要的画面，自由输入文字提示词。例如：一只呆萌的小橘猫漫步在落日余晖的海滩上，微风拂动毛发，电影级柔和光影，4k画质超逼真..." class="w-full h-full min-h-[84px] bg-transparent border-0 resize-none text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-0 leading-relaxed"></textarea>
-            </div>
+          <!-- Unified Prompt Textarea (描述始终常驻) -->
+          <div class="relative mb-3">
+            <textarea id="input-prompt" rows="3" placeholder="描述你想生成的视频，包括画面、动作和镜头变化。" class="w-full bg-transparent border-0 resize-none text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-0 leading-relaxed"></textarea>
           </div>
 
-          <!-- Mode 2: First & Last Frame Slots (首尾帧模式上传插槽) -->
-          <div id="panel-frames-mode" class="hidden flex-col gap-4 mb-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Progressive Media Slots (素材插槽区) -->
+          <div id="media-slots-container" class="mb-4">
+            
+            <!-- Case 1: Initial Add Image Button (无素材时的简洁按钮) -->
+            <div id="btn-add-initial-image" class="inline-flex">
+              <button type="button" onclick="triggerPickImage('first')" class="px-3 py-1.5 rounded-full border border-gray-200/90 text-xs text-gray-600 hover:text-gray-950 hover:border-gray-400 bg-gray-50/70 hover:bg-gray-50 flex items-center space-x-1.5 transition">
+                <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                <span>添加图片</span>
+              </button>
+            </div>
+
+            <!-- Hidden File Pickers -->
+            <input type="file" id="file-first-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="onImageSelected(event, 'first')">
+            <input type="file" id="file-last-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="onImageSelected(event, 'last')">
+
+            <!-- Case 2: Image Thumbnails Strip (已添加首帧或尾帧时的缩略图条) -->
+            <div id="thumbnails-strip" class="hidden flex items-center space-x-3">
               
-              <!-- First Frame Slot (首帧 - 必填) -->
-              <div id="slot-first-frame" class="h-28 rounded-2xl border-2 border-dashed border-gray-300 bg-gray-50/70 hover:bg-gray-50 hover:border-blue-400 flex flex-col items-center justify-center p-2 text-center cursor-pointer transition relative group overflow-hidden" onclick="triggerImageUpload('first')">
-                <input type="file" id="file-first-frame" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="handleFileSelected(event, 'first')">
-                <div id="preview-first-box" class="hidden absolute inset-0 bg-black flex items-center justify-center">
-                  <img id="img-first-preview" src="" alt="首帧预览" class="w-full h-full object-cover">
-                  <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center space-x-2">
-                    <span class="text-xs text-white bg-black/60 px-2 py-1 rounded">更换</span>
-                    <button type="button" onclick="removeFrame(event, 'first')" class="text-xs text-red-300 bg-black/60 px-2 py-1 rounded hover:text-red-200">移除</button>
-                  </div>
-                  <span class="absolute top-1.5 left-1.5 text-[10px] bg-black/70 text-white font-medium px-2 py-0.5 rounded-full">首帧</span>
-                </div>
-                <div id="placeholder-first-box" class="flex flex-col items-center text-gray-400 group-hover:text-blue-500">
-                  <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                  </svg>
-                  <span class="text-xs font-medium text-gray-700">点击或拖拽上传首帧</span>
-                  <span class="text-[10px] text-gray-400 mt-0.5">作为视频起始画面的基础 (必填)</span>
-                </div>
+              <!-- First Frame Thumbnail -->
+              <div id="thumb-first-box" class="relative group w-24 h-16 rounded-xl border border-gray-200 bg-black overflow-hidden flex-shrink-0">
+                <img id="thumb-first-img" src="" alt="首帧" class="w-full h-full object-cover">
+                <span class="absolute top-1 left-1 px-1.5 py-0.2 bg-black/70 text-white text-[9px] font-medium rounded">首帧</span>
+                <button type="button" onclick="removeImage('first')" title="移除首帧" class="absolute top-1 right-1 w-4 h-4 bg-black/60 hover:bg-red-600 text-white rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition">✕</button>
               </div>
 
-              <!-- Last Frame Slot (尾帧 - 选填) -->
-              <div id="slot-last-frame" class="h-28 rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50/50 hover:bg-gray-50 hover:border-blue-400 flex flex-col items-center justify-center p-2 text-center cursor-pointer transition relative group overflow-hidden" onclick="triggerImageUpload('last')">
-                <input type="file" id="file-last-frame" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="handleFileSelected(event, 'last')">
-                <div id="preview-last-box" class="hidden absolute inset-0 bg-black flex items-center justify-center">
-                  <img id="img-last-preview" src="" alt="尾帧预览" class="w-full h-full object-cover">
-                  <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center space-x-2">
-                    <span class="text-xs text-white bg-black/60 px-2 py-1 rounded">更换</span>
-                    <button type="button" onclick="removeFrame(event, 'last')" class="text-xs text-red-300 bg-black/60 px-2 py-1 rounded hover:text-red-200">移除</button>
-                  </div>
-                  <span class="absolute top-1.5 left-1.5 text-[10px] bg-black/70 text-white font-medium px-2 py-0.5 rounded-full">尾帧 (可选)</span>
-                </div>
-                <div id="placeholder-last-box" class="flex flex-col items-center text-gray-400 group-hover:text-blue-500">
-                  <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <!-- Next Slot: Add Last Frame Button (首帧存在后低调出现) -->
+              <div id="slot-add-last" class="flex-shrink-0">
+                <button type="button" onclick="triggerPickImage('last')" class="h-16 px-3 rounded-xl border border-dashed border-gray-300 hover:border-gray-400 text-xs text-gray-500 hover:text-gray-800 flex items-center space-x-1.5 transition bg-gray-50/50">
+                  <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                   </svg>
-                  <span class="text-xs font-medium text-gray-700">点击上传尾帧 (可选)</span>
-                  <span class="text-[10px] text-gray-400 mt-0.5">精确控制过渡落脚与最终状态</span>
-                </div>
+                  <span>添加尾帧</span>
+                </button>
+              </div>
+
+              <!-- Last Frame Thumbnail -->
+              <div id="thumb-last-box" class="hidden relative group w-24 h-16 rounded-xl border border-gray-200 bg-black overflow-hidden flex-shrink-0">
+                <img id="thumb-last-img" src="" alt="尾帧" class="w-full h-full object-cover">
+                <span class="absolute top-1 left-1 px-1.5 py-0.2 bg-black/70 text-white text-[9px] font-medium rounded">尾帧</span>
+                <button type="button" onclick="removeImage('last')" title="移除尾帧" class="absolute top-1 right-1 w-4 h-4 bg-black/60 hover:bg-red-600 text-white rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition">✕</button>
               </div>
 
             </div>
 
-            <!-- Driving Prompt in Frame Mode -->
-            <div class="mt-1">
-              <textarea id="input-prompt-frames" rows="2" placeholder="描述从首帧到尾帧之间的运镜与动态变化..." class="w-full bg-transparent border-0 resize-none text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-0 leading-relaxed"></textarea>
+            <!-- Inline Alert for Invalid State (如移除了首帧却留有尾帧) -->
+            <div id="media-error-msg" class="hidden mt-2 text-xs text-amber-600 flex items-center space-x-1">
+              <span>⚠️ 请补充首帧图片或移除尾帧</span>
             </div>
+
           </div>
 
-          <!-- Bottom Parameter Toolbar (底部参数工具栏与提交按钮) -->
-          <div class="flex flex-wrap items-center justify-between pt-3 border-t border-gray-100 gap-3">
+          <!-- Bottom Minimal Parameter Bar & Submit Button -->
+          <div class="flex items-center justify-between pt-3 border-t border-gray-100">
             
-            <!-- Left Parameter Pills -->
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <!-- Model Pill -->
-              <div class="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-gray-100/90 text-gray-800 font-medium border border-gray-200/60">
-                <svg class="w-3.5 h-3.5 text-indigo-500" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/>
-                </svg>
-                <span>MiniMax H3</span>
-              </div>
+            <!-- Left Minimal Parameters -->
+            <div class="flex items-center space-x-3 text-xs text-gray-600 font-medium">
+              <!-- Model Name Label (轻量纯文本) -->
+              <span class="text-gray-700">MiniMax H3</span>
+              
+              <span class="text-gray-300">|</span>
 
-              <!-- Aspect Ratio Selector Dropdown -->
+              <!-- Aspect Ratio Selector (带小比例图标) -->
               <div class="relative">
-                <select id="param-aspect-ratio" class="appearance-none bg-gray-100/90 border border-gray-200/60 text-gray-700 font-medium px-3 py-1.5 pr-6 rounded-full hover:bg-gray-100 focus:outline-none cursor-pointer">
+                <select id="param-aspect-ratio" class="appearance-none bg-transparent hover:text-gray-950 font-medium pr-4 focus:outline-none cursor-pointer">
                   <option value="16:9" selected>16:9 横屏</option>
                   <option value="9:16">9:16 竖屏</option>
-                  <option value="1:1">1:1 正方形</option>
+                  <option value="1:1">1:1 方形</option>
                 </select>
-                <div class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-gray-500 text-[10px]">▾</div>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
               </div>
 
-              <!-- Duration Selector -->
-              <div class="relative">
-                <select id="param-duration" class="appearance-none bg-gray-100/90 border border-gray-200/60 text-gray-700 font-medium px-3 py-1.5 pr-6 rounded-full hover:bg-gray-100 focus:outline-none cursor-pointer">
-                  <option value="4" selected>4 秒</option>
-                  <option value="5">5 秒</option>
-                </select>
-                <div class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-gray-500 text-[10px]">▾</div>
-              </div>
+              <span class="text-gray-300">|</span>
 
-              <!-- Advanced Settings Popover Button -->
-              <div class="relative">
-                <button type="button" onclick="toggleAdvancedSettings()" id="btn-toggle-advanced" class="flex items-center space-x-1 px-3 py-1.5 rounded-full bg-gray-100/90 text-gray-700 font-medium border border-gray-200/60 hover:bg-gray-100 transition">
-                  <span>⚙ 高级设置</span>
-                  <span class="text-[10px] text-gray-500">▾</span>
-                </button>
-
-                <!-- Advanced Settings Dropdown Menu -->
-                <div id="menu-advanced-settings" class="hidden absolute left-0 bottom-full mb-2 w-72 bg-white rounded-2xl shadow-xl border border-gray-200 p-4 z-40 space-y-3">
-                  <div class="flex items-center justify-between pb-2 border-b border-gray-100">
-                    <span class="text-xs font-bold text-gray-800">高级推理参数</span>
-                    <button type="button" onclick="toggleAdvancedSettings()" class="text-gray-400 hover:text-gray-600 text-xs">✕</button>
-                  </div>
-                  
-                  <div>
-                    <label class="text-[11px] font-medium text-gray-600 flex justify-between">
-                      <span>去噪采样步数 (Steps)</span>
-                      <span id="label-steps-val" class="text-gray-800 font-mono">35</span>
-                    </label>
-                    <input type="range" id="param-steps" min="20" max="50" step="5" value="35" oninput="document.getElementById('label-steps-val').innerText = this.value" class="w-full mt-1.5 accent-black">
-                    <div class="flex justify-between text-[10px] text-gray-400">
-                      <span>20 快速</span>
-                      <span>35 平衡</span>
-                      <span>50 极致</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div class="flex items-center justify-between">
-                      <label class="text-[11px] font-medium text-gray-600">随机种子 (Seed)</label>
-                      <button type="button" onclick="randomizeSeed()" class="text-[10px] text-blue-600 hover:underline">随机</button>
-                    </div>
-                    <input type="number" id="param-seed" value="42" class="w-full mt-1 px-2.5 py-1 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-black font-mono">
-                  </div>
-                </div>
-              </div>
+              <!-- Duration (当前单选固定 4 秒) -->
+              <span class="text-gray-600">4 秒</span>
             </div>
 
-            <!-- Right Circular Up-Arrow Submit Button (沿用截图：圆形向上箭头，黑色主按钮) -->
+            <!-- Right Circular Up-Arrow Button -->
             <div>
-              <button id="btn-submit-task" onclick="handleTaskSubmit()" title="开始生成 (Ctrl + Enter)" class="w-10 h-10 rounded-full bg-[#111111] text-white flex items-center justify-center hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed shadow-md transition-all group">
+              <button id="btn-submit-task" onclick="submitCreation()" title="开始生成 (Ctrl + Enter)" class="w-10 h-10 rounded-full bg-[#111111] text-white flex items-center justify-center hover:bg-neutral-800 disabled:opacity-25 disabled:cursor-not-allowed shadow transition group">
                 <svg class="w-5 h-5 group-hover:-translate-y-0.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
                 </svg>
@@ -332,105 +213,90 @@
 
         </div>
 
-        <!-- Prompt Capsules (提示词灵感入口：输入卡片下方排列几个白色胶囊示例) -->
+        <!-- Prompt Suggestions (朴素文字，删除 New/Hot) -->
         <div class="w-full max-w-3xl mt-4 flex flex-wrap items-center gap-2 justify-center sm:justify-start">
-          <button onclick="applyPromptIdea('电影级航拍长镜头，穿过薄雾笼罩的峻岭山峰，落日余晖洒在金黄色针叶林上，8k超清')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition flex items-center space-x-1.5">
-            <span class="text-gray-400 font-mono">/</span>
-            <span>电影级长镜头运镜</span>
-            <span class="px-1.5 py-0.2 bg-sky-50 text-sky-600 text-[10px] font-medium rounded">New</span>
+          <button onclick="insertPromptIdea('电影级航拍长镜头，穿过薄雾笼罩的金色峻岭')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition">
+            / 电影运镜
           </button>
-
-          <button onclick="applyPromptIdea('赛博朋克雨夜繁华街道，霓虹灯光倒影在湿润的沥青路面，飞行汽车低空穿梭，电影质感')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition flex items-center space-x-1.5">
-            <span class="text-gray-400 font-mono">/</span>
-            <span>赛博朋克雨夜街道</span>
-            <span class="px-1.5 py-0.2 bg-amber-50 text-amber-600 text-[10px] font-medium rounded">Hot</span>
+          <button onclick="insertPromptIdea('小猫漫步在落日余晖的海滩上，柔和海浪拍打沙滩')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition">
+            / 海边散步
           </button>
-
-          <button onclick="applyPromptIdea('自然微距生动特写，晶莹剔透的水滴滑落绿色叶片，晨曦光芒折射出彩虹光晕')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition flex items-center space-x-1.5">
-            <span class="text-gray-400 font-mono">/</span>
-            <span>自然微距生动特写</span>
+          <button onclick="insertPromptIdea('赛博朋克雨夜繁华街道，霓虹倒影，飞行汽车低空穿梭')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition">
+            / 赛博朋克街道
           </button>
-
-          <button onclick="applyPromptIdea('柔美逆光人像，微风拂动少女长发，暖色夕阳轮廓光，电影感胶片质感')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition flex items-center space-x-1.5">
-            <span class="text-gray-400 font-mono">/</span>
-            <span>柔美逆光光影人像</span>
+          <button onclick="insertPromptIdea('自然微距生动特写，晶莹剔透的水滴滑落绿色叶片')" class="px-3.5 py-1.5 bg-white border border-gray-200/80 rounded-full text-xs text-gray-700 hover:text-gray-950 hover:border-gray-300 shadow-xs transition">
+            / 微距自然
           </button>
         </div>
 
-        <!-- ==================== 状态 3 & 状态 4：当前任务卡 (Active Task Container) ==================== -->
-        <!-- 生成中 / 刚刚完成时就地展示在输入框下方，区分排队、加载、生成，完成后直接播放 -->
-        <div id="active-task-container" class="hidden w-full max-w-3xl mt-6">
-          <div class="bg-white rounded-3xl border border-gray-200 p-6 card-shadow space-y-4">
+        <!-- ==================== Single Unified Task Card (承接等待到成片全过程) ==================== -->
+        <div id="unified-task-card" class="hidden w-full max-w-3xl mt-6">
+          <div class="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 card-shadow space-y-4">
             
-            <!-- Header: Status Badge, Title, Actions -->
+            <!-- Card Header: Stage message & Action/Link -->
             <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2.5">
+                <span id="task-stage-icon" class="text-sm">⏳</span>
+                <span id="task-stage-text" class="text-xs font-semibold text-gray-900">正在排队中...</span>
+              </div>
+              
+              <!-- Other Tasks Link (多任务时低调引流) -->
               <div class="flex items-center space-x-3">
-                <span id="active-badge-status" class="px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 flex items-center space-x-1.5">
-                  <span class="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
-                  <span id="active-text-status">正在生成中...</span>
-                </span>
-                <span id="active-task-id" class="text-xs text-gray-400 font-mono">run-xxxxxxxx</span>
-              </div>
-
-              <div class="flex items-center space-x-2">
-                <span id="active-elapsed-time" class="text-xs text-gray-500 font-mono">耗时: 00:00</span>
-                <button id="btn-cancel-active" onclick="cancelActiveTask()" class="text-xs text-red-500 hover:text-red-700 border border-red-200 hover:bg-red-50 px-3 py-1 rounded-full transition font-medium">
-                  取消任务
+                <button id="link-other-tasks" onclick="switchNav('queue')" class="hidden text-xs text-blue-600 hover:underline">
+                  另有 1 个任务在队列中 →
+                </button>
+                <button id="btn-cancel-task" onclick="cancelCurrentTask()" class="text-xs text-gray-400 hover:text-red-500 transition">
+                  取消
                 </button>
               </div>
             </div>
 
-            <!-- Prompt Preview -->
-            <p id="active-prompt-display" class="text-sm text-gray-800 font-medium line-clamp-2 leading-relaxed bg-gray-50 p-3 rounded-2xl border border-gray-100"></p>
+            <!-- Task Prompt Snippet -->
+            <p id="task-prompt-snippet" class="text-xs text-gray-600 line-clamp-2 leading-relaxed bg-gray-50/80 p-2.5 rounded-xl border border-gray-100"></p>
 
-            <!-- State 3: Generating Progress Bar & Steps -->
-            <div id="active-generating-box" class="space-y-3">
-              <div class="flex items-center justify-between text-xs text-gray-600">
-                <span id="active-step-desc">正在执行去噪生成 (Denoising)...</span>
-                <span id="active-step-counter" class="font-mono font-medium text-gray-900">35%</span>
-              </div>
-              <div class="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
-                <div id="active-progress-bar" class="bg-gradient-to-r from-blue-500 to-indigo-600 h-full rounded-full progress-shimmer transition-all duration-300" style="width: 35%"></div>
-              </div>
-
-              <!-- Collapsible Tech Telemetry & Logs -->
-              <div class="pt-2">
-                <button type="button" onclick="toggleActiveLogDrawer()" class="text-xs text-gray-500 hover:text-gray-800 flex items-center space-x-1">
-                  <span id="active-log-drawer-arrow">▸</span>
-                  <span>展开技术指标与实时日志</span>
-                </button>
-                <div id="active-log-drawer" class="hidden mt-2 p-3 bg-gray-900 text-gray-300 font-mono text-[11px] rounded-xl max-h-40 overflow-y-auto leading-tight">
-                  <pre id="active-task-log-text">正在等待日志流...</pre>
-                </div>
+            <!-- Waiting & Generating State (无虚假百分比，优雅平滑流动) -->
+            <div id="task-progress-box" class="space-y-2 pt-1">
+              <div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+                <div id="task-progress-bar" class="bg-black h-full rounded-full progress-shimmer transition-all duration-300" style="width: 100%"></div>
               </div>
             </div>
 
-            <!-- State 4: Completed In-place Video Player -->
-            <div id="active-completed-box" class="hidden space-y-4">
-              <div class="rounded-2xl overflow-hidden bg-black aspect-video max-h-96 flex items-center justify-center border border-gray-200 relative group">
-                <video id="active-video-player" controls preload="metadata" class="w-full h-full object-contain">
+            <!-- Completed State (原地展开视频播放器) -->
+            <div id="task-player-box" class="hidden space-y-3">
+              <div class="rounded-2xl overflow-hidden bg-black aspect-video max-h-96 flex items-center justify-center border border-gray-200">
+                <video id="task-video-player" controls preload="metadata" class="w-full h-full object-contain">
                   您的浏览器不支持视频播放。
                 </video>
               </div>
 
-              <div class="flex items-center justify-between pt-2">
+              <!-- Action Buttons -->
+              <div class="flex items-center justify-between pt-1">
                 <div class="flex items-center space-x-2">
-                  <button id="btn-active-download" class="px-4 py-2 rounded-full bg-black text-white text-xs font-semibold hover:bg-gray-800 flex items-center space-x-1.5 shadow-sm transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <button id="btn-task-download" class="px-4 py-2 rounded-full bg-black text-white text-xs font-semibold hover:bg-neutral-800 flex items-center space-x-1.5 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
-                    <span>下载 MP4 视频</span>
+                    <span>下载视频</span>
                   </button>
-                  <button onclick="reuseActiveParams()" class="px-4 py-2 rounded-full bg-gray-100 text-gray-800 text-xs font-semibold hover:bg-gray-200 flex items-center space-x-1.5 transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <button onclick="recreateFromCurrentTask()" class="px-4 py-2 rounded-full bg-gray-100 text-gray-800 text-xs font-semibold hover:bg-gray-200 flex items-center space-x-1.5 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                     </svg>
-                    <span>复用提示词与参数</span>
+                    <span>再次创作</span>
                   </button>
                 </div>
-                <button onclick="closeActiveTaskCard()" class="text-xs text-gray-400 hover:text-gray-600 px-3 py-1.5 rounded-lg">
-                  收起卡片
+                <button onclick="dismissTaskCard()" class="text-xs text-gray-400 hover:text-gray-600 px-2 py-1">
+                  收起
                 </button>
+              </div>
+            </div>
+
+            <!-- Failed / Cancelled Box -->
+            <div id="task-error-box" class="hidden pt-1 flex items-center justify-between text-xs">
+              <span id="task-error-reason" class="text-red-600 font-medium">生成未成功</span>
+              <div class="flex items-center space-x-2">
+                <button onclick="retryCurrentTask()" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-full font-medium">重试</button>
+                <button onclick="recreateFromCurrentTask()" class="text-gray-500 hover:text-black">修改描述</button>
               </div>
             </div>
 
@@ -440,50 +306,35 @@
         <!-- ==================== Recent Works (最近作品) ==================== -->
         <div class="w-full max-w-3xl mt-12 mb-12">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-bold text-gray-900 tracking-tight">最近作品</h2>
-            <button onclick="switchNav('history')" class="text-xs text-gray-500 hover:text-gray-900 font-medium">查看全部历史 &gt;</button>
+            <h2 class="text-sm font-bold text-gray-900 tracking-tight">最近作品</h2>
           </div>
 
           <!-- Video Grid -->
           <div id="recent-works-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <!-- Populated via JS -->
             <div class="col-span-3 text-center py-12 text-gray-400 text-xs">
-              正在加载作品列表...
+              生成的视频会保存在这里。
             </div>
           </div>
         </div>
 
       </section>
 
-      <!-- ==================== 2. 任务队列视图 (Queue View) ==================== -->
-      <section id="view-queue" class="hidden w-full max-w-3xl pt-8 pb-12 space-y-6">
+      <!-- ==================== 2. 队列视图 (Queue View) ==================== -->
+      <section id="view-queue" class="hidden w-full max-w-3xl pt-8 pb-12 space-y-5">
         <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-xl font-bold text-gray-950">任务调度队列</h2>
-            <p class="text-xs text-gray-500 mt-1">单卡 H200 串行调度，排队任务与状态监控</p>
-          </div>
-          <button onclick="fetchTasks(); fetchStatus();" class="px-3 py-1.5 rounded-full border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50">
-            🔄 刷新队列
-          </button>
+          <h2 class="text-lg font-bold text-gray-950">任务队列</h2>
         </div>
-
-        <!-- Queue List Container -->
         <div id="queue-page-list" class="space-y-3">
           <!-- Populated via JS -->
         </div>
       </section>
 
-      <!-- ==================== 3. 历史作品视图 (History View) ==================== -->
-      <section id="view-history" class="hidden w-full max-w-5xl pt-8 pb-12 space-y-6">
+      <!-- ==================== 3. 作品视图 (History View) ==================== -->
+      <section id="view-history" class="hidden w-full max-w-5xl pt-8 pb-12 space-y-5">
         <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-xl font-bold text-gray-950">历史生成作品</h2>
-            <p class="text-xs text-gray-500 mt-1">浏览已生成的完整视频流，支持在线点播与复用</p>
-          </div>
-          <div class="text-xs text-gray-400 font-medium" id="history-total-count">共 0 个视频</div>
+          <h2 class="text-lg font-bold text-gray-950">全部作品</h2>
         </div>
-
-        <!-- History Grid Container -->
         <div id="history-page-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <!-- Populated via JS -->
         </div>
@@ -492,41 +343,37 @@
     </main>
   </div>
 
-  <!-- Settings Modal (偏好设置弹窗) -->
-  <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 card-shadow space-y-5">
-      <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-        <h3 class="text-base font-bold text-gray-900">系统与模型偏好</h3>
-        <button onclick="toggleSettingsModal()" class="text-gray-400 hover:text-gray-600">✕</button>
+  <!-- Video Detail Modal (作品详情弹层：沉浸式观看、下载与再次创作) -->
+  <div id="modal-video-detail" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeDetailModal(event)">
+    <div class="bg-white rounded-3xl max-w-2xl w-full overflow-hidden card-shadow space-y-4 p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between pb-2 border-b border-gray-100">
+        <span class="text-xs text-gray-400 font-mono" id="modal-detail-time">--</span>
+        <button onclick="closeDetailModal()" class="text-gray-400 hover:text-gray-600 text-sm">✕</button>
       </div>
-      <div class="space-y-4 text-xs">
-        <div>
-          <label class="block font-medium text-gray-700 mb-1">空闲自动释放显存阈值 (秒)</label>
-          <input type="number" id="setting-idle-timeout" value="900" class="w-full px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-black font-mono">
-          <p class="text-[10px] text-gray-400 mt-1">默认 900 秒 (15 分钟)，可按需设为 1800 秒 (30 分钟)。</p>
-        </div>
-        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
-          <div class="font-semibold text-gray-700">GPU 硬件信息</div>
-          <div id="modal-gpu-info" class="text-gray-500 font-mono text-[11px]">NVIDIA H200 NVL · 140 GiB</div>
-        </div>
+
+      <div class="rounded-2xl overflow-hidden bg-black aspect-video flex items-center justify-center">
+        <video id="modal-detail-player" controls preload="metadata" class="w-full h-full object-contain">
+          您的浏览器不支持视频播放。
+        </video>
       </div>
-      <div class="flex justify-end space-x-2 pt-2">
-        <button onclick="toggleSettingsModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-gray-600 hover:bg-gray-100">取消</button>
-        <button onclick="saveSettings()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-black text-white hover:bg-gray-800">保存设置</button>
+
+      <p id="modal-detail-prompt" class="text-xs text-gray-800 leading-relaxed max-h-24 overflow-y-auto"></p>
+
+      <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+        <div class="flex items-center space-x-2">
+          <button id="modal-btn-download" class="px-4 py-2 rounded-full bg-black text-white text-xs font-semibold hover:bg-neutral-800 transition">
+            下载 MP4
+          </button>
+          <button id="modal-btn-recreate" class="px-4 py-2 rounded-full bg-gray-100 text-gray-800 text-xs font-semibold hover:bg-gray-200 transition">
+            再次创作
+          </button>
+        </div>
+        <button id="modal-btn-delete" class="text-xs text-gray-400 hover:text-red-500 px-2 py-1 transition">
+          删除
+        </button>
       </div>
     </div>
   </div>
-
-  <!-- Design State Switcher Preview Bar (底部便捷状态切换条：用于视觉设计确认与验收) -->
-  <aside class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur-md border border-gray-300/80 shadow-2xl rounded-full px-4 py-2 flex items-center space-x-1 text-xs">
-    <span class="text-gray-400 font-semibold px-2">设计四态预览:</span>
-    <button onclick="previewDesignState('blank')" id="preview-btn-blank" class="px-3 py-1 rounded-full font-medium transition text-gray-700 hover:bg-gray-100">① 空白首页</button>
-    <button onclick="previewDesignState('frames')" id="preview-btn-frames" class="px-3 py-1 rounded-full font-medium transition text-gray-700 hover:bg-gray-100">② 首尾帧模式</button>
-    <button onclick="previewDesignState('generating')" id="preview-btn-generating" class="px-3 py-1 rounded-full font-medium transition text-gray-700 hover:bg-gray-100">③ 生成中演示</button>
-    <button onclick="previewDesignState('completed')" id="preview-btn-completed" class="px-3 py-1 rounded-full font-medium transition text-gray-700 hover:bg-gray-100">④ 生成完成演示</button>
-    <div class="w-px h-4 bg-gray-200 mx-1"></div>
-    <button onclick="previewDesignState('live')" id="preview-btn-live" class="px-3 py-1 rounded-full font-semibold bg-black text-white transition">⚡ 实时后端数据</button>
-  </aside>
 
   <script src="/static/app.js"></script>
 </body>

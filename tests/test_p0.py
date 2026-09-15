@@ -253,6 +253,13 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertIn("state", status_data)
         self.assertIn("gpu", status_data)
 
+        # Delete cancelled task via API
+        del_resp = client.delete(f"/api/tasks/{task_id}")
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertTrue(del_resp.json()["success"])
+        self.assertEqual(client.get(f"/api/tasks/{task_id}").status_code, 404)
+
+
 
 if __name__ == "__main__":
     unittest.main()
