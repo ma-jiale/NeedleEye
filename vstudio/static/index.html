@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>V Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="static/styles.css">
+  <link rel="stylesheet" href="static/styles.css?v=dreamy1">
   <script>
     tailwind.config = {
       theme: {
@@ -247,78 +247,97 @@
           </button>
         </div>
 
-        <!-- ==================== Single Unified Task Card (承接等待到成片全过程) ==================== -->
-        <div id="unified-task-card" class="hidden w-full max-w-3xl mt-6">
-          <div class="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 card-shadow space-y-4">
+        <!-- ==================== Single Unified Task Item (即梦AI风格等待与成片卡片) ==================== -->
+        <div id="unified-task-card" class="hidden w-full max-w-3xl mt-8">
+          
+          <!-- Date / Stage Header (如截图中"昨天"或"当前创作") -->
+          <div class="mb-2 flex items-center justify-between">
+            <span id="task-group-title" class="text-xs font-bold text-gray-900 tracking-tight">当前创作</span>
+            <button id="link-other-tasks" onclick="switchNav('queue')" class="hidden text-xs text-blue-600 hover:underline">
+              另有 1 个任务在队列中 →
+            </button>
+          </div>
+
+          <!-- Prompt Snippet & Metadata (描述正文 + 模型/时长/比例/分辨率) -->
+          <div class="mb-3 text-sm text-gray-900 leading-relaxed font-normal">
+            <span id="task-prompt-snippet"></span>
+            <span id="task-meta-tags" class="text-xs text-gray-400 font-normal ml-2 select-none inline-flex items-center space-x-1 align-baseline">
+              <span>MiniMax H3</span>
+              <span>｜</span>
+              <span>4s</span>
+              <span>｜</span>
+              <span id="task-aspect-badge">16:9</span>
+              <span>｜</span>
+              <span>720P</span>
+            </span>
+          </div>
+
+          <!-- Preview & Canvas Container (即梦16:9圆角大画布) -->
+          <div id="task-canvas-wrapper" class="relative w-full max-w-2xl aspect-video rounded-2xl overflow-hidden border border-blue-100/60 shadow-xs bg-[#eef5fc]">
             
-            <!-- Card Header: Stage message & Action/Link -->
-            <div class="flex items-center justify-between">
-              <div class="flex items-center space-x-2.5">
-                <span id="task-stage-icon" class="text-sm">⏳</span>
-                <span id="task-stage-text" class="text-xs font-semibold text-gray-900">正在排队中...</span>
-              </div>
-              
-              <!-- Other Tasks Link (多任务时低调引流) -->
-              <div class="flex items-center space-x-3">
-                <button id="link-other-tasks" onclick="switchNav('queue')" class="hidden text-xs text-blue-600 hover:underline">
-                  另有 1 个任务在队列中 →
-                </button>
-                <button id="btn-cancel-task" onclick="cancelCurrentTask()" class="text-xs text-gray-400 hover:text-red-500 transition">
-                  取消
-                </button>
-              </div>
+            <!-- State 1: Dreamy Waiting Canvas (等待/生成状态) -->
+            <div id="task-dreamy-box" class="w-full h-full dreamy-waiting-canvas"></div>
+
+            <!-- State 2: Video Player (生成完成状态) -->
+            <div id="task-player-box" class="hidden w-full h-full bg-black flex items-center justify-center">
+              <video id="task-video-player" controls preload="metadata" class="w-full h-full object-contain">
+                您的浏览器不支持视频播放。
+              </video>
             </div>
 
-            <!-- Task Prompt Snippet -->
-            <p id="task-prompt-snippet" class="text-xs text-gray-600 line-clamp-2 leading-relaxed bg-gray-50/80 p-2.5 rounded-xl border border-gray-100"></p>
-
-            <!-- Waiting & Generating State (无虚假百分比，优雅平滑流动) -->
-            <div id="task-progress-box" class="space-y-2 pt-1">
-              <div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                <div id="task-progress-bar" class="bg-black h-full rounded-full progress-shimmer transition-all duration-300" style="width: 100%"></div>
-              </div>
-            </div>
-
-            <!-- Completed State (原地展开视频播放器) -->
-            <div id="task-player-box" class="hidden space-y-3">
-              <div class="rounded-2xl overflow-hidden bg-black aspect-video max-h-96 flex items-center justify-center border border-gray-200">
-                <video id="task-video-player" controls preload="metadata" class="w-full h-full object-contain">
-                  您的浏览器不支持视频播放。
-                </video>
-              </div>
-
-              <!-- Action Buttons -->
-              <div class="flex items-center justify-between pt-1">
-                <div class="flex items-center space-x-2">
-                  <button id="btn-task-download" class="px-4 py-2 rounded-full bg-black text-white text-xs font-semibold hover:bg-neutral-800 flex items-center space-x-1.5 transition">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-                    </svg>
-                    <span>下载视频</span>
-                  </button>
-                  <button onclick="recreateFromCurrentTask()" class="px-4 py-2 rounded-full bg-gray-100 text-gray-800 text-xs font-semibold hover:bg-gray-200 flex items-center space-x-1.5 transition">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                    </svg>
-                    <span>再次创作</span>
-                  </button>
-                </div>
-                <button onclick="dismissTaskCard()" class="text-xs text-gray-400 hover:text-gray-600 px-2 py-1">
-                  收起
-                </button>
-              </div>
-            </div>
-
-            <!-- Failed / Cancelled Box -->
-            <div id="task-error-box" class="hidden pt-1 flex items-center justify-between text-xs">
-              <span id="task-error-reason" class="text-red-600 font-medium">生成未成功</span>
+            <!-- State 3: Error / Cancelled Canvas (异常状态) -->
+            <div id="task-error-box" class="hidden w-full h-full bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
+              <p id="task-error-reason" class="text-xs text-gray-600 font-medium mb-3">生成未成功</p>
               <div class="flex items-center space-x-2">
-                <button onclick="retryCurrentTask()" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-full font-medium">重试</button>
-                <button onclick="recreateFromCurrentTask()" class="text-gray-500 hover:text-black">修改描述</button>
+                <button onclick="retryCurrentTask()" class="px-3.5 py-1.5 bg-black text-white rounded-full text-xs font-medium hover:bg-neutral-800 transition">重试</button>
+                <button onclick="recreateFromCurrentTask()" class="px-3.5 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-full text-xs font-medium hover:bg-gray-50 transition">重新编辑</button>
               </div>
             </div>
 
           </div>
+
+          <!-- Bottom Status Line (即梦AI完全一致：⏱ 预计等待 XX，优先处理中...   取消生成) -->
+          <div id="task-status-row" class="w-full max-w-2xl flex items-center justify-between text-xs text-gray-500 pt-2.5 px-0.5">
+            
+            <!-- Left: Clock Icon + Status/ETA -->
+            <div class="flex items-center space-x-1.5">
+              <svg id="task-status-icon" class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+              <span id="task-status-text" class="text-gray-600 font-normal">
+                预计等待约 1–2 分钟，优先处理中...
+              </span>
+            </div>
+
+            <!-- Right Waiting Actions: Cancel Button -->
+            <div id="task-waiting-actions" class="flex items-center space-x-3">
+              <button id="btn-cancel-task" onclick="cancelCurrentTask()" class="text-gray-400 hover:text-red-500 transition cursor-pointer">
+                取消生成
+              </button>
+            </div>
+
+            <!-- Right Completed Actions: Download & Recreate -->
+            <div id="task-completed-actions" class="hidden flex items-center space-x-2">
+              <button id="btn-task-download" class="px-3 py-1.5 rounded-full bg-black text-white text-xs font-medium hover:bg-neutral-800 flex items-center space-x-1.5 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                </svg>
+                <span>下载视频</span>
+              </button>
+              <button onclick="recreateFromCurrentTask()" class="px-3 py-1.5 rounded-full bg-gray-100 text-gray-800 text-xs font-medium hover:bg-gray-200 flex items-center space-x-1.5 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span>再次创作</span>
+              </button>
+              <button onclick="dismissTaskCard()" class="text-xs text-gray-400 hover:text-gray-600 px-2 py-1">
+                收起
+              </button>
+            </div>
+
+          </div>
+
         </div>
 
         <!-- ==================== Recent Works (最近作品) ==================== -->
@@ -406,7 +425,7 @@
 
       <!-- Left Column (~55%): Creative Visual Artwork Banner -->
       <div class="hidden md:flex md:w-[55%] relative bg-black overflow-hidden flex-col justify-end p-8 min-h-[460px]">
-        <img src="/static/banner.jpg" alt="V Studio 创作视觉" class="absolute inset-0 w-full h-full object-cover opacity-85">
+        <img src="static/banner.jpg" alt="V Studio 创作视觉" class="absolute inset-0 w-full h-full object-cover opacity-85">
         <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent"></div>
         <div class="relative z-10 space-y-1">
           <h3 class="text-white font-bold text-base tracking-tight">MiniMax H3 视频生成</h3>
@@ -472,7 +491,8 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="static/eta.js?v=1"></script>
+  <script src="static/app.js?v=dreamy1"></script>
 
 </body>
 </html>

@@ -15,7 +15,7 @@ let isSubmitting = false;
 
 async function checkAuth(isInitial = false) {
   try {
-    const res = await fetch('/api/auth/me');
+    const res = await fetch('api/auth/me');
     if (res.ok) {
       const data = await res.json();
       currentUser = data.user;
@@ -124,7 +124,7 @@ async function handleLoginSubmit(e) {
   submitBtn.innerText = '正在登录...';
 
   try {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch('api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password })
@@ -159,7 +159,7 @@ async function handleLogout() {
   if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
 
   try {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetch('api/auth/logout', { method: 'POST' });
   } catch(e) {}
 
   currentUser = null;
@@ -362,7 +362,7 @@ async function submitCreation() {
   };
 
   try {
-    const res = await fetch('/api/tasks', {
+    const res = await fetch('api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -415,7 +415,7 @@ async function cancelCurrentTask() {
   if (!confirm('确定要取消此生成任务吗？')) return;
 
   try {
-    const res = await fetch(`/api/tasks/${currentLockedTaskId}/cancel`, { method: 'POST' });
+    const res = await fetch(`api/tasks/${currentLockedTaskId}/cancel`, { method: 'POST' });
     if (res.ok) {
       await pollTasks();
     } else {
@@ -467,7 +467,7 @@ async function pollTasks() {
   if (!currentUser) return;
 
   try {
-    const res = await fetch('/api/tasks');
+    const res = await fetch('api/tasks');
     if (res.status === 401) {
       currentUser = null;
       updateAuthUI();
@@ -529,11 +529,55 @@ async function pollTasks() {
   }
 }
 
+const taskEtaLogs = new Map();
+let etaRequestPending = false;
+
+function updateTaskEta(task) {
+  const label = document.getElementById('task-status-text');
+  if (!label) return;
+
+  const cached = taskEtaLogs.get(task.task_id);
+  const freshLog = cached && Date.now() - cached.changedAt < 90000 ? cached.text : '';
+  const estimated = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache, freshLog) : '';
+  if (estimated) {
+    label.textContent = `${estimated}，优先处理中...`;
+  } else {
+    label.textContent = '预计等待约 1–2 分钟，优先处理中...';
+  }
+
+  if (task.status !== 'PROCESSING' || etaRequestPending ||
+      (cached && Date.now() - cached.fetchedAt < 15000)) return;
+  etaRequestPending = true;
+  fetch(`api/tasks/${task.task_id}/log?tail_lines=40`, {signal: AbortSignal.timeout(8000)})
+    .then(async response => {
+      if (!response.ok) return;
+      const text = await response.text();
+      taskEtaLogs.set(task.task_id, {
+        text, fetchedAt: Date.now(),
+        changedAt: cached && cached.text === text ? cached.changedAt : Date.now()
+      });
+      if (currentUser && currentLockedTaskId === task.task_id &&
+          allTasksCache.some(t => t.task_id === task.task_id && t.status === 'PROCESSING')) {
+        const entry = taskEtaLogs.get(task.task_id);
+        const est = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache,
+          Date.now() - entry.changedAt < 90000 ? text : '') : '';
+        if (est) {
+          label.textContent = `${est}，优先处理中...`;
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => { etaRequestPending = false; });
+}
+
 function updateLockedTaskCard(task, pendingTasks) {
   const card = document.getElementById('unified-task-card');
   card.classList.remove('hidden');
 
+  // Prompt snippet & aspect badge
   document.getElementById('task-prompt-snippet').innerText = task.prompt;
+  const aspectBadge = document.getElementById('task-aspect-badge');
+  if (aspectBadge) aspectBadge.innerText = task.aspect_ratio || '16:9';
 
   // 多任务队列引流提示
   const otherCount = pendingTasks.filter(t => t.task_id !== task.task_id).length;
@@ -545,34 +589,56 @@ function updateLockedTaskCard(task, pendingTasks) {
     linkOther.classList.add('hidden');
   }
 
-  const stageIcon = document.getElementById('task-stage-icon');
-  const stageText = document.getElementById('task-stage-text');
-  const progressBox = document.getElementById('task-progress-box');
+  // Adjust aspect ratio styling on canvas wrapper
+  const canvasWrapper = document.getElementById('task-canvas-wrapper');
+  if (canvasWrapper) {
+    if (task.aspect_ratio === '9:16') {
+      canvasWrapper.className = 'relative w-full max-w-xs aspect-[9/16] rounded-2xl overflow-hidden border border-blue-100/60 shadow-xs bg-[#eef5fc]';
+    } else if (task.aspect_ratio === '1:1') {
+      canvasWrapper.className = 'relative w-full max-w-md aspect-square rounded-2xl overflow-hidden border border-blue-100/60 shadow-xs bg-[#eef5fc]';
+    } else {
+      canvasWrapper.className = 'relative w-full max-w-2xl aspect-video rounded-2xl overflow-hidden border border-blue-100/60 shadow-xs bg-[#eef5fc]';
+    }
+  }
+
+  const dreamyBox = document.getElementById('task-dreamy-box');
   const playerBox = document.getElementById('task-player-box');
   const errorBox = document.getElementById('task-error-box');
+  const waitingActions = document.getElementById('task-waiting-actions');
+  const completedActions = document.getElementById('task-completed-actions');
+  const statusIcon = document.getElementById('task-status-icon');
+  const statusText = document.getElementById('task-status-text');
 
   if (task.status === 'QUEUED') {
     const queueIndex = pendingTasks.findIndex(t => t.task_id === task.task_id);
-    stageIcon.innerText = '⏳';
-    stageText.innerText = queueIndex <= 0 ? '正在准备生成，轮到后会自动开始' : `前面还有 ${queueIndex} 个视频，轮到后会自动开始`;
-    progressBox.classList.remove('hidden');
+    dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
+    waitingActions.classList.remove('hidden');
+    completedActions.classList.add('hidden');
+    statusIcon.classList.remove('hidden');
+    statusText.innerText = queueIndex <= 0
+      ? '预计等待约 1–2 分钟，优先处理中...'
+      : `前面还有 ${queueIndex} 个任务排队中，轮到后自动开始`;
   } else if (task.status === 'PROCESSING') {
-    stageIcon.innerText = '✨';
-    stageText.innerText = '正在生成视频...';
-    progressBox.classList.remove('hidden');
+    dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
+    waitingActions.classList.remove('hidden');
+    completedActions.classList.add('hidden');
+    statusIcon.classList.remove('hidden');
+    updateTaskEta(task);
   } else if (task.status === 'COMPLETED') {
-    stageIcon.innerText = '🎬';
-    stageText.innerText = '视频生成完成';
-    progressBox.classList.add('hidden');
+    dreamyBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     playerBox.classList.remove('hidden');
+    waitingActions.classList.add('hidden');
+    completedActions.classList.remove('hidden');
+    statusIcon.classList.add('hidden');
+    statusText.innerHTML = '<span class="text-emerald-600 font-medium flex items-center space-x-1"><span>●</span><span>生成完成</span></span>';
 
     const player = document.getElementById('task-video-player');
-    const videoSrc = `/api/tasks/${task.task_id}/video`;
+    const videoSrc = `api/tasks/${task.task_id}/video`;
     if (!player.src.endsWith(videoSrc)) {
       player.src = videoSrc;
     }
@@ -585,18 +651,22 @@ function updateLockedTaskCard(task, pendingTasks) {
       a.click();
     };
   } else if (task.status === 'FAILED') {
-    stageIcon.innerText = '❌';
-    stageText.innerText = '生成未成功';
-    progressBox.classList.add('hidden');
+    dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
+    waitingActions.classList.add('hidden');
+    completedActions.classList.add('hidden');
+    statusIcon.classList.add('hidden');
+    statusText.innerText = '生成未成功';
     document.getElementById('task-error-reason').innerText = task.error_message || '服务异常中断';
   } else if (task.status === 'CANCELLED') {
-    stageIcon.innerText = '⏹';
-    stageText.innerText = '任务已取消';
-    progressBox.classList.add('hidden');
+    dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
+    waitingActions.classList.add('hidden');
+    completedActions.classList.add('hidden');
+    statusIcon.classList.add('hidden');
+    statusText.innerText = '已取消生成';
     document.getElementById('task-error-reason').innerText = '已取消本次生成';
   }
 }
@@ -621,7 +691,7 @@ function renderRecentWorks(tasks) {
     return `
       <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200/90 overflow-hidden card-shadow-hover transition cursor-pointer flex flex-col justify-between group">
         <div class="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-          <video src="/api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
+          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
           <span class="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-mono px-2 py-0.5 rounded-full">
             ${t.duration_seconds || 4}s
           </span>
@@ -652,7 +722,7 @@ function renderHistoryPage(tasks) {
     return `
       <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200 overflow-hidden card-shadow-hover transition cursor-pointer p-3 space-y-2.5">
         <div class="rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-          <video src="/api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted></video>
+          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted></video>
         </div>
         <div class="space-y-1">
           <p class="text-xs font-semibold text-gray-900 line-clamp-2 leading-relaxed">${escapeHtml(t.prompt)}</p>
@@ -679,16 +749,23 @@ function renderQueuePage(pending, finishedOrFailed) {
   pending.forEach((t, idx) => {
     const isProcessing = t.status === 'PROCESSING';
     html += `
-      <div class="bg-white rounded-2xl border ${isProcessing ? 'border-blue-400 shadow-sm' : 'border-gray-200'} p-4 flex items-center justify-between">
-        <div class="space-y-1">
-          <div class="flex items-center space-x-2">
-            <span class="px-2 py-0.5 rounded text-[11px] font-bold ${isProcessing ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}">
-              ${isProcessing ? '正在生成' : `等待中 #${idx + 1}`}
-            </span>
+      <div class="bg-white rounded-2xl border ${isProcessing ? 'border-blue-200 shadow-xs' : 'border-gray-200'} p-4 flex items-center justify-between">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="w-14 h-9 rounded-lg overflow-hidden flex-shrink-0 ${isProcessing ? 'dreamy-waiting-canvas border border-blue-100/60' : 'bg-gray-100 flex items-center justify-center text-[10px] text-gray-400 font-mono'}">
+            ${isProcessing ? '' : '#' + (idx + 1)}
           </div>
-          <p class="text-xs text-gray-800 font-medium line-clamp-1 max-w-xl">${escapeHtml(t.prompt)}</p>
+          <div class="space-y-0.5 min-w-0">
+            <div class="flex items-center space-x-2 text-xs">
+              <span class="font-medium ${isProcessing ? 'text-blue-600' : 'text-gray-500'}">
+                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`}
+              </span>
+              <span class="text-gray-300">｜</span>
+              <span class="text-gray-400 font-mono text-[11px]">${t.aspect_ratio || '16:9'}</span>
+            </div>
+            <p class="text-xs text-gray-800 font-medium line-clamp-1 truncate max-w-lg">${escapeHtml(t.prompt)}</p>
+          </div>
         </div>
-        <button onclick="cancelTask('${t.task_id}')" class="text-xs text-gray-400 hover:text-red-500 border border-gray-200 hover:border-red-200 px-3 py-1.5 rounded-full transition">
+        <button onclick="cancelTask('${t.task_id}')" class="text-xs text-gray-400 hover:text-red-500 border border-gray-200 hover:border-red-200 px-3 py-1.5 rounded-full transition flex-shrink-0 ml-3">
           取消
         </button>
       </div>
@@ -722,7 +799,7 @@ function openDetailModal(taskId) {
   const recreateBtn = document.getElementById('modal-btn-recreate');
   const deleteBtn = document.getElementById('modal-btn-delete');
 
-  const videoUrl = `/api/tasks/${task.task_id}/video`;
+  const videoUrl = `api/tasks/${task.task_id}/video`;
   player.src = videoUrl;
   promptEl.innerText = task.prompt;
   timeEl.innerText = formatRelativeTime(task.created_at);
@@ -739,7 +816,7 @@ function openDetailModal(taskId) {
   deleteBtn.onclick = async () => {
     if (!confirm('确定要删除该作品吗？')) return;
     try {
-      const res = await fetch(`/api/tasks/${task.task_id}`, { method: 'DELETE' });
+      const res = await fetch(`api/tasks/${task.task_id}`, { method: 'DELETE' });
       if (res.ok) {
         closeDetailModal();
         await pollTasks();
@@ -760,7 +837,7 @@ function closeDetailModal() {
 async function cancelTask(taskId) {
   if (!confirm(`确定要取消此任务吗？`)) return;
   try {
-    const res = await fetch(`/api/tasks/${taskId}/cancel`, { method: 'POST' });
+    const res = await fetch(`api/tasks/${taskId}/cancel`, { method: 'POST' });
     if (res.ok) {
       await pollTasks();
     }
