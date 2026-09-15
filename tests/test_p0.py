@@ -226,38 +226,67 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(telemetry["error"], "GPU 状态不可用")
 
     def test_p0_3_api_cancel_and_status(self):
-        """验收标准: API 接口 /api/tasks/{id}/cancel 正确响应取消。"""
+        """验收标准: 鉴权拦截生效，登录成功后 API 接口正确响应创建、取消与删除。"""
+        from vstudio.auth import auth_manager
         client = TestClient(app)
 
-        # Create task via API
+        # Ensure user exists for test
+        if not auth_manager.get_user_by_username("majiale"):
+            auth_manager.create_user("majiale", "vstudio2026", is_admin=True)
+
+        # 1. 未登录请求被 401 拦截
+        unauth_resp = client.get("/api/tasks")
+        self.assertEqual(unauth_resp.status_code, 401)
+
+        # 2. 错误密码被拒绝
+        bad_login = client.post("/api/auth/login", json={"username": "majiale", "password": "wrongpassword"})
+        self.assertEqual(bad_login.status_code, 401)
+
+        # 3. 正确密码登录成功并颁发 Cookie
+        login_resp = client.post("/api/auth/login", json={"username": "majiale", "password": "vstudio2026"})
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertIn("vstudio_session", login_resp.cookies)
+
+        # 4. 身份验证接口
+        me_resp = client.get("/api/auth/me")
+        self.assertEqual(me_resp.status_code, 200)
+        self.assertEqual(me_resp.json()["user"]["username"], "majiale")
+
+        # 5. 登录状态下创建任务
         create_resp = client.post("/api/tasks", json={"prompt": "Task for API test"})
         self.assertEqual(create_resp.status_code, 200)
         task_data = create_resp.json()
         task_id = task_data["task_id"]
 
-        # Cancel queued task via API
+        # 6. 取消排队任务
         resp = client.post(f"/api/tasks/{task_id}/cancel")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertTrue(data["success"])
 
-        # Verify task is now CANCELLED in queue
+        # 7. 校验取消状态
         task_resp = client.get(f"/api/tasks/{task_id}")
         self.assertEqual(task_resp.status_code, 200)
         self.assertEqual(task_resp.json()["status"], "CANCELLED")
 
-        # Check status endpoint
+        # 8. 引擎状态检查
         resp_status = client.get("/api/engine/status")
         self.assertEqual(resp_status.status_code, 200)
         status_data = resp_status.json()
         self.assertIn("state", status_data)
         self.assertIn("gpu", status_data)
 
-        # Delete cancelled task via API
+        # 9. 删除已取消任务
         del_resp = client.delete(f"/api/tasks/{task_id}")
         self.assertEqual(del_resp.status_code, 200)
         self.assertTrue(del_resp.json()["success"])
         self.assertEqual(client.get(f"/api/tasks/{task_id}").status_code, 404)
+
+        # 10. 登出
+        logout_resp = client.post("/api/auth/logout")
+        self.assertEqual(logout_resp.status_code, 200)
+        self.assertEqual(client.get("/api/tasks").status_code, 401)
+
 
 
 

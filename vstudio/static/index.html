@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>V Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="static/styles.css">
   <script>
     tailwind.config = {
       theme: {
@@ -96,9 +96,27 @@
           </svg>
         </button>
       </div>
-      <!-- 仅在服务断网或异常时显现轻微提示 -->
-      <div id="connection-warning" class="hidden text-xs text-red-500 font-medium flex items-center space-x-1">
-        <span>● 服务连接中断</span>
+      <!-- Top Right Header: Connection warning, Login button or User Profile -->
+      <div class="flex items-center space-x-3">
+        <div id="connection-warning" class="hidden text-xs text-red-500 font-medium flex items-center space-x-1">
+          <span>● 服务连接中断</span>
+        </div>
+
+        <!-- 未登录状态：登录胶囊按钮 -->
+        <button id="header-btn-login" onclick="openLoginModal()" class="px-4 py-1.5 rounded-full border border-gray-200 bg-white/90 text-xs font-semibold text-gray-800 hover:bg-gray-50 shadow-xs transition">
+          登录
+        </button>
+
+        <!-- 已登录状态：用户身份胶囊与退出按钮 -->
+        <div id="header-user-info" class="hidden flex items-center space-x-2">
+          <div class="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white border border-gray-200 text-xs font-medium text-gray-800 shadow-xs">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="header-username-text">majiale</span>
+          </div>
+          <button onclick="handleLogout()" title="退出登录" class="text-xs text-gray-400 hover:text-red-500 px-2 py-1 rounded-lg transition">
+            退出
+          </button>
+        </div>
       </div>
     </header>
 
@@ -375,6 +393,86 @@
     </div>
   </div>
 
+  <!-- Login Modal (双栏大圆角弹窗，对齐即梦截图设计) -->
+  <div id="modal-login" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="handleLoginOverlayClick(event)">
+    <div class="bg-white rounded-3xl max-w-4xl w-full overflow-hidden card-shadow flex flex-col md:flex-row relative" onclick="event.stopPropagation()">
+      
+      <!-- Close Button -->
+      <button onclick="closeLoginModal()" title="关闭" class="absolute top-5 right-5 z-20 w-8 h-8 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-400 hover:text-gray-700 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+
+      <!-- Left Column (~55%): Creative Visual Artwork Banner -->
+      <div class="hidden md:flex md:w-[55%] relative bg-black overflow-hidden flex-col justify-end p-8 min-h-[460px]">
+        <img src="/static/banner.jpg" alt="V Studio 创作视觉" class="absolute inset-0 w-full h-full object-cover opacity-85">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent"></div>
+        <div class="relative z-10 space-y-1">
+          <h3 class="text-white font-bold text-base tracking-tight">MiniMax H3 视频生成</h3>
+          <p class="text-xs text-gray-300 font-medium">从文字到电影级动态画面的自由流转</p>
+        </div>
+      </div>
+
+      <!-- Right Column (~45%): Login Form -->
+      <div class="w-full md:w-[45%] p-8 sm:p-10 flex flex-col justify-between bg-white">
+        <div>
+          <!-- Header: Brand Logo & Title -->
+          <div class="flex items-center space-x-2 mb-5">
+            <svg class="w-6 h-6 pixel-art flex-shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="24" height="24" rx="4" fill="#111111"/>
+              <rect x="4" y="5" width="2" height="3" fill="#ffffff"/>
+              <rect x="18" y="5" width="2" height="3" fill="#ffffff"/>
+              <rect x="6" y="8" width="2" height="3" fill="#ffffff"/>
+              <rect x="16" y="8" width="2" height="3" fill="#ffffff"/>
+              <rect x="8" y="11" width="2" height="3" fill="#ffffff"/>
+              <rect x="14" y="11" width="2" height="3" fill="#ffffff"/>
+              <rect x="10" y="14" width="4" height="3" fill="#ffffff"/>
+              <rect x="11" y="17" width="2" height="2" fill="#ffffff"/>
+            </svg>
+            <span class="text-sm font-bold text-gray-950 tracking-tight">V Studio</span>
+          </div>
+
+          <h2 class="text-xl font-bold text-gray-950 tracking-tight mb-6">
+            欢迎登录 V Studio
+          </h2>
+
+          <!-- Form -->
+          <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4">
+            <div>
+              <label for="login-username" class="block text-xs font-semibold text-gray-700 mb-1.5">用户名</label>
+              <input type="text" id="login-username" autocomplete="username" placeholder="输入用户名" required class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+              <p id="error-username" class="hidden text-[11px] text-red-500 mt-1"></p>
+            </div>
+
+            <div>
+              <label for="login-password" class="block text-xs font-semibold text-gray-700 mb-1.5">密码</label>
+              <div class="relative">
+                <input type="password" id="login-password" autocomplete="current-password" placeholder="输入密码" required class="w-full px-3.5 py-2.5 pr-12 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+                <button type="button" id="btn-pwd-toggle" onclick="togglePasswordVisibility()" class="absolute inset-y-0 right-0 px-3 flex items-center text-xs text-gray-400 hover:text-gray-700 font-medium">
+                  显示
+                </button>
+              </div>
+              <p id="error-password" class="hidden text-[11px] text-red-500 mt-1"></p>
+            </div>
+
+            <div id="login-error-general" class="hidden p-2.5 rounded-xl bg-red-50 border border-red-100 text-xs text-red-600 font-medium text-center"></div>
+
+            <button type="submit" id="btn-login-submit" class="w-full py-3 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white font-semibold text-sm transition shadow-sm disabled:opacity-50">
+              登 录
+            </button>
+          </form>
+        </div>
+
+        <div class="pt-6 text-center">
+          <span class="text-xs text-gray-400">账号由管理员提供</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
   <script src="/static/app.js"></script>
+
 </body>
 </html>

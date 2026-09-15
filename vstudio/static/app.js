@@ -1,17 +1,189 @@
 /**
  * V Studio · 极简前端核心控制器
- * 落实“非必要勿增加实体”：单输入框、素材自驱动、真实排队反馈、稳定任务卡与防重绘
+ * 落实“非必要勿增加实体”：单输入框、素材自驱动、真实排队反馈、稳定任务卡与账户会话隔离
  */
 
+let currentUser = null;
+let hasDismissedLogin = false;
 let currentLockedTaskId = null;
 let allTasksCache = [];
 let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
 let isSubmitting = false;
 
-// ==================== 1. 路由切换 ====================
+// ==================== 1. 账户认证与弹窗状态机 ====================
+
+async function checkAuth(isInitial = false) {
+  try {
+    const res = await fetch('/api/auth/me');
+    if (res.ok) {
+      const data = await res.json();
+      currentUser = data.user;
+      updateAuthUI();
+      await pollTasks();
+    } else {
+      currentUser = null;
+      updateAuthUI();
+      if (isInitial && !hasDismissedLogin) {
+        openLoginModal();
+      }
+    }
+  } catch (err) {
+    currentUser = null;
+    updateAuthUI();
+  }
+}
+
+function updateAuthUI() {
+  const loginBtn = document.getElementById('header-btn-login');
+  const userInfo = document.getElementById('header-user-info');
+  const usernameText = document.getElementById('header-username-text');
+
+  if (currentUser) {
+    if (loginBtn) loginBtn.classList.add('hidden');
+    if (userInfo) userInfo.classList.remove('hidden');
+    if (usernameText) usernameText.innerText = currentUser.username;
+  } else {
+    if (loginBtn) loginBtn.classList.remove('hidden');
+    if (userInfo) userInfo.classList.add('hidden');
+  }
+}
+
+function openLoginModal() {
+  const modal = document.getElementById('modal-login');
+  if (!modal) return;
+
+  // 清除旧错误与旧密码
+  const generalError = document.getElementById('login-error-general');
+  if (generalError) {
+    generalError.classList.add('hidden');
+    generalError.innerText = '';
+  }
+  const pwdInput = document.getElementById('login-password');
+  if (pwdInput) pwdInput.value = '';
+
+  modal.classList.remove('hidden');
+
+  // 键盘自动聚焦用户名
+  setTimeout(() => {
+    const userInput = document.getElementById('login-username');
+    if (userInput) userInput.focus();
+  }, 100);
+}
+
+function closeLoginModal() {
+  const modal = document.getElementById('modal-login');
+  if (modal) modal.classList.add('hidden');
+  hasDismissedLogin = true;
+
+  // 清理密码框避免内存泄露
+  const pwdInput = document.getElementById('login-password');
+  if (pwdInput) pwdInput.value = '';
+}
+
+function handleLoginOverlayClick(e) {
+  closeLoginModal();
+}
+
+function togglePasswordVisibility() {
+  const pwdInput = document.getElementById('login-password');
+  const btn = document.getElementById('btn-pwd-toggle');
+  if (!pwdInput || !btn) return;
+
+  if (pwdInput.type === 'password') {
+    pwdInput.type = 'text';
+    btn.innerText = '隐藏';
+  } else {
+    pwdInput.type = 'password';
+    btn.innerText = '显示';
+  }
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+
+  const usernameInput = document.getElementById('login-username');
+  const passwordInput = document.getElementById('login-password');
+  const errorGeneral = document.getElementById('login-error-general');
+  const submitBtn = document.getElementById('btn-login-submit');
+
+  const username = usernameInput.value.trim();
+  const password = passwordInput.value;
+
+  if (!username) {
+    usernameInput.focus();
+    return;
+  }
+  if (!password) {
+    passwordInput.focus();
+    return;
+  }
+
+  errorGeneral.classList.add('hidden');
+  submitBtn.disabled = true;
+  submitBtn.innerText = '正在登录...';
+
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      errorGeneral.innerText = err.detail || '用户名或密码不正确';
+      errorGeneral.classList.remove('hidden');
+      return;
+    }
+
+    const data = await res.json();
+    currentUser = data.user;
+    updateAuthUI();
+    closeLoginModal();
+    hasDismissedLogin = false;
+
+    // 登录后拉取私人作品，草稿完全保留
+    await pollTasks();
+
+  } catch (err) {
+    errorGeneral.innerText = '暂时无法连接服务器，请稍后重试';
+    errorGeneral.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.innerText = '登 录';
+  }
+}
+
+async function handleLogout() {
+  if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
+
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch(e) {}
+
+  currentUser = null;
+  updateAuthUI();
+  allTasksCache = [];
+  currentLockedTaskId = null;
+
+  // 清空页面中的私人任务卡与列表
+  dismissTaskCard();
+  renderRecentWorks([]);
+  renderQueuePage([], []);
+  renderHistoryPage([]);
+  switchNav('create');
+}
+
+// ==================== 2. 路由切换 ====================
 
 function switchNav(target) {
+  // 未登录时点击「队列」或「作品」，引导登录
+  if ((target === 'queue' || target === 'history') && !currentUser) {
+    openLoginModal();
+    return;
+  }
+
   const views = {
     create: document.getElementById('view-create'),
     queue: document.getElementById('view-queue'),
@@ -49,13 +221,12 @@ function switchNav(target) {
     }
   });
 
-
-  if (target === 'queue' || target === 'history') {
+  if ((target === 'queue' || target === 'history') && currentUser) {
     pollTasks();
   }
 }
 
-// ==================== 2. 素材自驱动插槽交互 ====================
+// ==================== 3. 素材自驱动插槽交互 ====================
 
 function triggerPickImage(type) {
   const input = document.getElementById(`file-${type}-input`);
@@ -136,7 +307,7 @@ function validateMediaState() {
   return true;
 }
 
-// ==================== 3. 提示词填入防覆盖 ====================
+// ==================== 4. 提示词填入防覆盖 ====================
 
 function insertPromptIdea(text) {
   const input = document.getElementById('input-prompt');
@@ -154,10 +325,16 @@ function insertPromptIdea(text) {
   input.focus();
 }
 
-// ==================== 4. 提交创作任务 ====================
+// ==================== 5. 提交创作任务 ====================
 
 async function submitCreation() {
   if (isSubmitting) return;
+
+  // 未登录时拦截并打开登录弹窗，严格保留草稿
+  if (!currentUser) {
+    openLoginModal();
+    return;
+  }
 
   const promptInput = document.getElementById('input-prompt');
   const prompt = promptInput.value.trim();
@@ -191,11 +368,16 @@ async function submitCreation() {
       body: JSON.stringify(payload)
     });
 
+    if (res.status === 401) {
+      currentUser = null;
+      updateAuthUI();
+      openLoginModal();
+      return;
+    }
+
     if (!res.ok) {
       const err = await res.json();
       alert(`提交未成功: ${err.detail || '未知错误'}`);
-      isSubmitting = false;
-      btn.disabled = false;
       return;
     }
 
@@ -203,7 +385,6 @@ async function submitCreation() {
     currentLockedTaskId = task.task_id;
     try { localStorage.setItem('vstudio_active_task', task.task_id); } catch(e){}
 
-    // 展示并锁定单任务卡
     showTaskCard(task);
     await pollTasks();
 
@@ -215,7 +396,7 @@ async function submitCreation() {
   }
 }
 
-// ==================== 5. 单任务卡生命周期承接 ====================
+// ==================== 6. 单任务卡生命周期承接 ====================
 
 function showTaskCard(task) {
   const card = document.getElementById('unified-task-card');
@@ -256,7 +437,8 @@ async function retryCurrentTask() {
 }
 
 function dismissTaskCard() {
-  document.getElementById('unified-task-card').classList.add('hidden');
+  const card = document.getElementById('unified-task-card');
+  if (card) card.classList.add('hidden');
   currentLockedTaskId = null;
   try { localStorage.removeItem('vstudio_active_task'); } catch(e){}
 }
@@ -279,11 +461,20 @@ function recreateFromTask(taskId) {
   document.getElementById('input-prompt').focus();
 }
 
-// ==================== 6. 后台轮询与状态机更新 ====================
+// ==================== 7. 后台轮询与状态机更新 ====================
 
 async function pollTasks() {
+  if (!currentUser) return;
+
   try {
     const res = await fetch('/api/tasks');
+    if (res.status === 401) {
+      currentUser = null;
+      updateAuthUI();
+      openLoginModal();
+      return;
+    }
+
     if (!res.ok) {
       document.getElementById('connection-warning').classList.remove('hidden');
       return;
@@ -361,7 +552,6 @@ function updateLockedTaskCard(task, pendingTasks) {
   const errorBox = document.getElementById('task-error-box');
 
   if (task.status === 'QUEUED') {
-    // 真实排队文案
     const queueIndex = pendingTasks.findIndex(t => t.task_id === task.task_id);
     stageIcon.innerText = '⏳';
     stageText.innerText = queueIndex <= 0 ? '正在准备生成，轮到后会自动开始' : `前面还有 ${queueIndex} 个视频，轮到后会自动开始`;
@@ -369,14 +559,12 @@ function updateLockedTaskCard(task, pendingTasks) {
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
   } else if (task.status === 'PROCESSING') {
-    // 正在生成（无虚假百分比）
     stageIcon.innerText = '✨';
     stageText.innerText = '正在生成视频...';
     progressBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
   } else if (task.status === 'COMPLETED') {
-    // 成片就地播放（防重绘）
     stageIcon.innerText = '🎬';
     stageText.innerText = '视频生成完成';
     progressBox.classList.add('hidden');
@@ -413,7 +601,7 @@ function updateLockedTaskCard(task, pendingTasks) {
   }
 }
 
-// ==================== 7. 作品展示与详情弹层 ====================
+// ==================== 8. 作品展示与详情弹层 ====================
 
 function renderRecentWorks(tasks) {
   const container = document.getElementById('recent-works-grid');
@@ -520,7 +708,7 @@ function renderQueuePage(pending, finishedOrFailed) {
   container.innerHTML = html;
 }
 
-// ==================== 8. 详情弹层与播放 ====================
+// ==================== 9. 详情弹层与播放 ====================
 
 function openDetailModal(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
@@ -579,7 +767,7 @@ async function cancelTask(taskId) {
   } catch (err) {}
 }
 
-// ==================== 9. 工具函数 ====================
+// ==================== 10. 工具与快捷键 ====================
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return '';
@@ -596,13 +784,21 @@ function escapeHtml(str) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
-// 快捷键支持 (Ctrl + Enter 提交)
+// 快捷键支持
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     submitCreation();
   }
+  if (e.key === 'Escape') {
+    closeLoginModal();
+    closeDetailModal();
+  }
 });
 
-// 启动轮询
-pollTasks();
-setInterval(pollTasks, 3000);
+// 初始化启动
+checkAuth(true);
+setInterval(() => {
+  if (currentUser) {
+    pollTasks();
+  }
+}, 3000);
