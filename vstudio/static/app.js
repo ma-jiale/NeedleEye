@@ -34,15 +34,21 @@ function switchNav(target) {
     }
   });
 
+  const baseBtnClass = 'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition';
+  const activeClass = `${baseBtnClass} font-semibold bg-gray-100 text-gray-950`;
+  const inactiveClass = `${baseBtnClass} font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50`;
+
   Object.keys(navBtns).forEach(key => {
-    if (navBtns[key]) {
-      if (key === target) {
-        navBtns[key].className = 'w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-950 transition';
-      } else {
-        navBtns[key].className = 'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition';
+    const btn = navBtns[key];
+    if (btn) {
+      btn.className = (key === target) ? activeClass : inactiveClass;
+      const icon = btn.querySelector('svg');
+      if (icon) {
+        icon.className = `w-4 h-4 ${(key === target) ? 'text-gray-950' : 'text-gray-500'}`;
       }
     }
   });
+
 
   if (target === 'queue' || target === 'history') {
     pollTasks();

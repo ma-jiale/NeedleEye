@@ -44,13 +44,15 @@
         </div>
       </div>
 
-      <!-- Navigation (精简为 3 个功能入口) -->
+      <!-- Navigation (精简为 3 个功能入口，固定左对齐结构杜绝文字跳动) -->
       <nav class="p-3 space-y-1">
-        <button id="nav-create" onclick="switchNav('create')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-950 transition">
-          <svg class="w-4 h-4 text-gray-900" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/>
-          </svg>
-          <span>创作</span>
+        <button id="nav-create" onclick="switchNav('create')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-950 transition">
+          <div class="flex items-center space-x-3">
+            <svg class="w-4 h-4 text-gray-900" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/>
+            </svg>
+            <span>创作</span>
+          </div>
         </button>
 
         <button id="nav-queue" onclick="switchNav('queue')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition">
@@ -64,13 +66,16 @@
           <span id="queue-count-badge" class="hidden px-2 py-0.5 text-[10px] font-semibold rounded-full bg-amber-100 text-amber-800">0</span>
         </button>
 
-        <button id="nav-history" onclick="switchNav('history')" class="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition">
-          <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
-          </svg>
-          <span>作品</span>
+        <button id="nav-history" onclick="switchNav('history')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-600 hover:text-gray-950 hover:bg-gray-50 transition">
+          <div class="flex items-center space-x-3">
+            <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+            <span>作品</span>
+          </div>
         </button>
       </nav>
+
     </div>
 
     <!-- Bottom Placeholder (纯净留白，无冗余运维信息) -->
