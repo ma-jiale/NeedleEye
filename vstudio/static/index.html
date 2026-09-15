@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>V-Studio · MiniMax H3 视频生成工作台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0f9ff',
+              500: '#0284c7',
+              600: '#0369a1',
+              700: '#075985',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .glass-card { background: rgba(22, 27, 34, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(48, 54, 61, 0.7); }
+    .progress-bar-fill { transition: width 0.4s ease-in-out; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navbar -->
+  <header class="border-b border-gray-800 bg-[#161b22]/90 sticky top-0 z-50 px-6 py-3.5 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center font-bold text-white shadow-lg shadow-sky-500/20 text-lg">
+        V
+      </div>
+      <div>
+        <h1 class="text-base font-semibold text-white tracking-wide">V-Studio</h1>
+        <p class="text-xs text-gray-400">MiniMax H3 FL2VA · 单卡 H200 视频生成</p>
+      </div>
+    </div>
+
+    <!-- Telemetry & Status Badges -->
+    <div class="flex items-center space-x-4">
+      <!-- Engine State Badge -->
+      <div id="engine-status-badge" class="flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-medium border border-gray-700 bg-gray-800/80">
+        <span id="engine-status-dot" class="w-2 h-2 rounded-full bg-gray-400 animate-pulse"></span>
+        <span id="engine-status-text" class="text-gray-300">检查状态中...</span>
+      </div>
+
+      <!-- Idle Countdown -->
+      <div id="idle-countdown-box" class="hidden text-xs text-amber-300 bg-amber-950/40 border border-amber-800/60 px-3 py-1.5 rounded-full flex items-center space-x-1.5">
+        <span>⏳</span>
+        <span id="idle-countdown-text">--:-- 后自动释放显存</span>
+      </div>
+
+      <!-- Quick Stop Engine Button -->
+      <button id="btn-stop-engine" onclick="stopEngine()" title="立即终止推理引擎，100% 释放 GPU 显存给其他同事" class="text-xs bg-red-900/40 hover:bg-red-800/60 text-red-300 border border-red-700/60 px-3 py-1.5 rounded-md transition font-medium flex items-center space-x-1.5">
+        <span>⚡ 立即释放显存</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- GPU Live Stats Banner -->
+  <div class="bg-[#11161d] border-b border-gray-800/80 px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-4 text-gray-400">
+    <div class="flex items-center space-x-6">
+      <div class="flex items-center space-x-2">
+        <span class="text-gray-500 font-mono">GPU:</span>
+        <span id="gpu-name" class="text-gray-200 font-medium">NVIDIA H200 NVL</span>
+      </div>
+      <div class="flex items-center space-x-2">
+        <span class="text-gray-500 font-mono">显存使用:</span>
+        <span id="gpu-mem-text" class="text-gray-200 font-medium">0 / 140 GiB</span>
+        <div class="w-24 bg-gray-800 rounded-full h-1.5 overflow-hidden">
+          <div id="gpu-mem-bar" class="bg-sky-500 h-full progress-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="flex items-center space-x-2">
+        <span class="text-gray-500 font-mono">负载:</span>
+        <span id="gpu-util" class="text-gray-200 font-medium">0%</span>
+      </div>
+      <div class="flex items-center space-x-2">
+        <span class="text-gray-500 font-mono">温度/功耗:</span>
+        <span id="gpu-temp-power" class="text-gray-200 font-medium">--°C / --W</span>
+      </div>
+    </div>
+    <div class="flex items-center space-x-2">
+      <span class="text-emerald-400">● 空闲自动回收已启用</span>
+      <span class="text-gray-600">|</span>
+      <span class="text-gray-400">共用服务器保护模式</span>
+    </div>
+  </div>
+
+  <!-- Main Content Layout -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- Left Column: Generator Form (5 Cols) -->
+    <div class="lg:col-span-5 space-y-5">
+      <div class="glass-card rounded-xl p-5 shadow-xl">
+        <h2 class="text-sm font-semibold text-white uppercase tracking-wider mb-3 flex items-center space-x-2">
+          <span>🎬 创建视频任务</span>
+        </h2>
+
+        <form id="generate-form" onsubmit="submitTask(event)" class="space-y-4">
+          <!-- Prompt -->
+          <div>
+            <label class="block text-xs font-medium text-gray-300 mb-1.5">提示词 (Prompt)</label>
+            <textarea id="input-prompt" rows="4" required placeholder="输入详细的视频描述，例如：一只可爱的小橘猫在明媚阳光下的沙滩上漫步，海浪轻拂细沙，电影级自然光照..." class="w-full rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-100 p-3 focus:outline-none focus:border-sky-500 transition resize-none"></textarea>
+            
+            <!-- Quick Chips -->
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <span class="text-[11px] text-gray-500">示例：</span>
+              <button type="button" onclick="setPrompt(this.innerText)" class="text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 px-2 py-0.5 rounded border border-gray-700 transition">小橘猫漫步阳光沙滩</button>
+              <button type="button" onclick="setPrompt(this.innerText)" class="text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 px-2 py-0.5 rounded border border-gray-700 transition">赛博朋克雨夜繁华街道</button>
+              <button type="button" onclick="setPrompt(this.innerText)" class="text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 px-2 py-0.5 rounded border border-gray-700 transition">雪山湖泊日出延时摄影</button>
+            </div>
+          </div>
+
+          <!-- Parameter Row 1: Aspect Ratio & Duration -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-300 mb-1">画面比例</label>
+              <select id="input-aspect-ratio" class="w-full rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-200 px-3 py-2 focus:outline-none focus:border-sky-500">
+                <option value="16:9" selected>16:9 (横屏电影感)</option>
+                <option value="9:16">9:16 (竖屏短视频)</option>
+                <option value="1:1">1:1 (正方形)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-300 mb-1">视频时长</label>
+              <select id="input-duration" class="w-full rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-200 px-3 py-2 focus:outline-none focus:border-sky-500">
+                <option value="4" selected>4 秒 (标准)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Parameter Row 2: Resolution & Steps -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-300 mb-1">分辨率 (短边)</label>
+              <select id="input-short-edge" class="w-full rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-200 px-3 py-2 focus:outline-none focus:border-sky-500">
+                <option value="768" selected>768p (高质量标清)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-300 mb-1">推理步数 (Steps)</label>
+              <select id="input-steps" class="w-full rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-200 px-3 py-2 focus:outline-none focus:border-sky-500">
+                <option value="50" selected>50 步 (画质最佳)</option>
+                <option value="35">35 步 (速度较快)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Seed -->
+          <div>
+            <label class="block text-xs font-medium text-gray-300 mb-1">随机种子 (Seed)</label>
+            <div class="flex space-x-2">
+              <input type="number" id="input-seed" value="42" class="flex-1 rounded-lg bg-[#0d1117] border border-gray-700 text-sm text-gray-200 px-3 py-2 focus:outline-none focus:border-sky-500">
+              <button type="button" onclick="randomizeSeed()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-xs rounded-lg border border-gray-700 text-gray-300 transition">🎲 随机</button>
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button type="submit" id="btn-submit-task" class="w-full mt-2 py-3 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-medium text-sm rounded-lg shadow-lg shadow-sky-600/30 transition flex items-center justify-center space-x-2">
+            <span>🚀 提交并开始生成</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- Engine Lifecycle Helper Note -->
+      <div class="glass-card rounded-xl p-4 text-xs text-gray-400 space-y-1.5">
+        <div class="font-semibold text-gray-200 flex items-center space-x-1.5">
+          <span>💡 智能生命周期管理说明</span>
+        </div>
+        <p>• <strong>冷启动</strong>：若引擎当前未运行，提交任务后将自动唤醒拉起模型（首次需约 20~30 分钟分层载入）。</p>
+        <p>• <strong>快速连续生成</strong>：生成完成后引擎将保持就绪，此时提交新任务将<strong>直接秒级开始去噪</strong>，无需重复冷启动。</p>
+        <p>• <strong>空闲超时自动关停</strong>：任务全部完成后，闲置 15 分钟将<strong>自动退出进程并 100% 释放显存</strong>，不占服务器资源。</p>
+      </div>
+    </div>
+
+    <!-- Right Column: Active Task & History Gallery (7 Cols) -->
+    <div class="lg:col-span-7 space-y-5">
+
+      <!-- Active Running Task Box (Shown when executing) -->
+      <div id="active-task-container" class="hidden glass-card rounded-xl p-5 border-l-4 border-sky-500 shadow-xl space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2">
+            <span class="w-3 h-3 rounded-full bg-sky-500 animate-ping"></span>
+            <span class="text-sm font-semibold text-white">正在处理任务</span>
+            <span id="active-task-id" class="text-xs font-mono text-gray-400 bg-gray-800 px-2 py-0.5 rounded">--</span>
+          </div>
+          <span id="active-task-elapsed" class="text-xs text-sky-400 font-mono font-medium">耗时: 00:00</span>
+        </div>
+        
+        <p id="active-task-prompt" class="text-xs text-gray-300 line-clamp-2 bg-[#0d1117]/80 p-2.5 rounded-lg border border-gray-800"></p>
+
+        <!-- Live Log Terminal Preview -->
+        <div>
+          <div class="flex justify-between items-center text-[11px] text-gray-400 mb-1">
+            <span>实时生成日志</span>
+            <span class="text-gray-500">自动刷新中...</span>
+          </div>
+          <pre id="active-task-log" class="bg-black/90 p-3 rounded-lg text-[11px] font-mono text-emerald-400 max-h-48 overflow-y-auto whitespace-pre-wrap border border-gray-800"></pre>
+        </div>
+      </div>
+
+      <!-- Video Gallery -->
+      <div class="glass-card rounded-xl p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between border-b border-gray-800 pb-3">
+          <h2 class="text-sm font-semibold text-white uppercase tracking-wider flex items-center space-x-2">
+            <span>🎞️ 视频作品展示与历史记录</span>
+          </h2>
+          <span id="gallery-count" class="text-xs text-gray-400">共 0 个视频</span>
+        </div>
+
+        <div id="gallery-list" class="space-y-4">
+          <!-- Cards injected via JS -->
+          <div class="text-center py-12 text-gray-500 text-sm">暂无生成的视频记录</div>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
