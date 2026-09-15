@@ -11,6 +11,7 @@ class TaskStatus(str, Enum):
     PROCESSING = "PROCESSING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 class TaskCreateReq(BaseModel):
     prompt: str
@@ -48,9 +49,18 @@ class TaskQueue:
             try:
                 with open(self.storage_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                    has_changes = False
                     for item in data:
                         t = VideoTask(**item)
+                        # P0-1: Handle leftover PROCESSING tasks from previous unclean restart
+                        if t.status == TaskStatus.PROCESSING:
+                            t.status = TaskStatus.FAILED
+                            t.error_message = "服务异常中断或重启，任务未完成"
+                            t.completed_at = t.completed_at or time.time()
+                            has_changes = True
                         self.tasks[t.task_id] = t
+                    if has_changes:
+                        self._save()
             except Exception:
                 pass
 
@@ -74,8 +84,35 @@ class TaskQueue:
         return sorted(self.tasks.values(), key=lambda t: t.created_at, reverse=True)
 
     def get_pending(self) -> List[VideoTask]:
-        return [t for t in self.tasks.values() if t.status == TaskStatus.QUEUED]
+        """Returns all queued tasks sorted by creation time."""
+        queued = [t for t in self.tasks.values() if t.status == TaskStatus.QUEUED]
+        return sorted(queued, key=lambda t: t.created_at)
 
     def update(self, task: VideoTask):
         self.tasks[task.task_id] = task
+        self._save()
+
+    def cancel_queued_task(self, task_id: str) -> bool:
+        """Cancel a task if it is currently in QUEUED state."""
+        task = self.tasks.get(task_id)
+        if task and task.status == TaskStatus.QUEUED:
+            task.status = TaskStatus.CANCELLED
+            task.error_message = "用户取消了排队中的任务"
+            task.completed_at = time.time()
+            self._save()
+            return True
+        return False
+
+    def mark_cancelled(self, task_id: str, reason: str = "任务被用户手动取消"):
+        """Mark a task as CANCELLED."""
+        task = self.tasks.get(task_id)
+        if task:
+            task.status = TaskStatus.CANCELLED
+            task.error_message = reason
+            task.completed_at = time.time()
+            self._save()
+
+    def clear(self):
+        """Clears all tasks (useful for tests)."""
+        self.tasks.clear()
         self._save()

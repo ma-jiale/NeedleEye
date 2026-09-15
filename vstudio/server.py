@@ -60,6 +60,7 @@ app.add_middleware(
 # API Routes
 
 @app.get("/api/status")
+@app.get("/api/engine/status")
 async def get_system_status():
     return engine_manager.get_status()
 
@@ -96,9 +97,8 @@ async def create_task(req: TaskCreateReq):
         status=TaskStatus.QUEUED,
     )
     task_queue.add(task)
-    # Ensure engine is active
-    if engine_manager.state == EngineState.STOPPED:
-        await engine_manager.start_engine()
+    # Ensure engine background processing is active
+    await engine_manager.start_engine()
     return task
 
 @app.get("/api/tasks", response_model=List[VideoTask])
@@ -111,6 +111,16 @@ async def get_task(task_id: str):
     if not t:
         raise HTTPException(status_code=404, detail="Task not found")
     return t
+
+@app.post("/api/tasks/{task_id}/cancel")
+async def cancel_task(task_id: str):
+    t = task_queue.get(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if t.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED):
+        return {"message": f"Task already in terminal state {t.status}", "task": t}
+    success = await engine_manager.cancel_task(task_id)
+    return {"message": "Cancellation processed", "success": success, "task": task_queue.get(task_id)}
 
 @app.get("/api/tasks/{task_id}/video")
 async def get_task_video(task_id: str):

@@ -4,37 +4,39 @@ import logging
 import os
 import signal
 import subprocess
+import sys
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
-from vstudio.config import settings
+from vstudio.config import WORKSPACE_ROOT, settings
 from vstudio.task_queue import TaskQueue, TaskStatus, VideoTask
 
 logger = logging.getLogger("vstudio.engine")
 
 class EngineState(str, Enum):
-    STOPPED = "STOPPED"       # Process not running, 0 GPU memory used
-    STARTING = "STARTING"     # Launching and loading weights
-    READY = "READY"           # Engine ready, waiting for tasks
-    GENERATING = "GENERATING" # Actively computing a task
-    STOPPING = "STOPPING"     # Shutting down and reclaiming memory
+    IDLE = "IDLE"           # No inference process running, 0 extra VRAM
+    STARTING = "STARTING"   # Process spawning / loading weights
+    BUSY = "BUSY"           # Actively running a generation task
+    STOPPING = "STOPPING"   # Process being terminated and resources reclaimed
 
 class EngineManager:
     def __init__(self, task_queue: TaskQueue):
         self.queue = task_queue
-        self.state: EngineState = EngineState.STOPPED
+        self.state: EngineState = EngineState.IDLE
         self.current_task_id: Optional[str] = None
+        self.current_process: Optional[asyncio.subprocess.Process] = None
+        self.current_pgid: Optional[int] = None
         self.last_activity_time: float = time.time()
         self.idle_timeout: int = settings.idle_timeout_seconds
-        self.current_process: Optional[subprocess.Popen] = None
         self._monitor_task: Optional[asyncio.Task] = None
         self._worker_loop_task: Optional[asyncio.Task] = None
-        self.engine_log_path = Path(settings.data_root) / "engine.log"
+        self._is_busy: bool = False
+        self._shutdown_event = asyncio.Event()
 
-    def get_gpu_telemetry(self) -> Dict[str, str]:
-        """Query real-time GPU statistics via nvidia-smi."""
+    def get_gpu_telemetry(self) -> Dict:
+        """Query real-time GPU statistics via nvidia-smi. Return available=False on failure."""
         try:
             cmd = [
                 "nvidia-smi",
@@ -45,6 +47,7 @@ class EngineManager:
             parts = [p.strip() for p in output.split(",")]
             if len(parts) >= 7:
                 return {
+                    "available": True,
                     "name": parts[0],
                     "total_mb": parts[1],
                     "used_mb": parts[2],
@@ -54,21 +57,17 @@ class EngineManager:
                     "power_w": parts[6],
                 }
         except Exception as e:
-            logger.debug(f"Failed to query GPU telemetry: {e}")
+            logger.debug(f"GPU telemetry query failed: {e}")
         return {
-            "name": "NVIDIA GPU",
-            "total_mb": "143771",
-            "used_mb": "0",
-            "free_mb": "143771",
-            "util_percent": "0",
-            "temp_c": "0",
-            "power_w": "0",
+            "available": False,
+            "error": "GPU 状态不可用"
         }
 
     def get_status(self) -> Dict:
         now = time.time()
         idle_elapsed = max(0, int(now - self.last_activity_time))
-        idle_remaining = max(0, self.idle_timeout - idle_elapsed) if self.state == EngineState.READY else 0
+        # When engine is IDLE and has no tasks, idle countdown applies if in server mode
+        idle_remaining = max(0, self.idle_timeout - idle_elapsed) if self.state == EngineState.IDLE else 0
 
         return {
             "state": self.state.value,
@@ -80,9 +79,15 @@ class EngineManager:
         }
 
     def set_idle_timeout(self, seconds: int):
-        self.idle_timeout = max(60, seconds)
+        self.idle_timeout = max(30, seconds)
         self.last_activity_time = time.time()
         logger.info(f"Updated idle timeout to {self.idle_timeout}s")
+
+    async def start_engine(self):
+        """Ensures background loops are running and engine is ready."""
+        await self.start_background_loops()
+        self.last_activity_time = time.time()
+        logger.info("Engine loops active and ready.")
 
     async def start_background_loops(self):
         if not self._monitor_task:
@@ -90,39 +95,49 @@ class EngineManager:
         if not self._worker_loop_task:
             self._worker_loop_task = asyncio.create_task(self._queue_processor_loop())
 
+    async def stop_background_loops(self):
+        self._shutdown_event.set()
+        if self._monitor_task:
+            self._monitor_task.cancel()
+        if self._worker_loop_task:
+            self._worker_loop_task.cancel()
+
     async def _idle_monitor_loop(self):
-        """Monitors engine activity and triggers auto-shutdown when idle timeout expires."""
-        while True:
-            await asyncio.sleep(5)
+        """Monitors idle time when no tasks are active."""
+        while not self._shutdown_event.is_set():
+            await asyncio.sleep(3)
             try:
-                if self.state == EngineState.READY:
+                if self.state == EngineState.IDLE and not self._is_busy:
                     pending = self.queue.get_pending()
                     if not pending and not self.current_task_id:
                         idle_duration = time.time() - self.last_activity_time
                         if idle_duration >= self.idle_timeout:
-                            logger.info(
-                                f"Idle timeout of {self.idle_timeout}s exceeded with no pending tasks. "
-                                "Automatically shutting down engine to release 100% GPU memory..."
-                            )
-                            await self.stop_engine()
+                            # Idle timeout reached
+                            self.last_activity_time = time.time()
             except Exception as e:
                 logger.error(f"Error in idle monitor loop: {e}", exc_info=True)
 
     async def _queue_processor_loop(self):
-        """Processes queued tasks one by one."""
-        while True:
-            await asyncio.sleep(2)
+        """P0-1: Sequential task processing that never deadlocks on task failure."""
+        while not self._shutdown_event.is_set():
+            await asyncio.sleep(1)
             try:
+                if self._is_busy:
+                    continue
+
                 pending = self.queue.get_pending()
-                if pending and self.state != EngineState.GENERATING and self.state != EngineState.STOPPING:
+                if pending:
                     task = pending[0]
                     await self._execute_task(task)
             except Exception as e:
                 logger.error(f"Error in queue processor loop: {e}", exc_info=True)
+                self._is_busy = False
+                self.state = EngineState.IDLE
 
     async def _execute_task(self, task: VideoTask):
+        self._is_busy = True
         self.current_task_id = task.task_id
-        self.state = EngineState.GENERATING
+        self.state = EngineState.BUSY
         task.status = TaskStatus.PROCESSING
         task.started_at = time.time()
         self.queue.update(task)
@@ -136,7 +151,7 @@ class EngineManager:
         task.log_file_path = str(log_file)
         self.queue.update(task)
 
-        # Prepare config JSON for this task
+        # Prepare config JSON
         task_config = {
             "task": "t2va",
             "conditions": [],
@@ -150,26 +165,40 @@ class EngineManager:
         with open(config_file, "w", encoding="utf-8") as f:
             json.dump(task_config, f, indent=2)
 
-        # Build command exactly as validated in Stage 1 smoke test
-        cmd = [
-            f"{settings.h3_env}/bin/sglang", "generate",
-            "--config", str(config_file),
-            "--model-path", settings.h3_root,
-            "--model-variant", "fl2va",
-            "--num-gpus", "1",
-            "--encoder-parallel", "auto",
-            "--performance-mode", "memory",
-            "--layerwise-offload-components", "dit,text_encoder,vae",
-            "--dit-offload-prefetch-size", "1",
-            "--dit-layerwise-resident-layers", "4",
-            "--layerwise-resident-layers", "video_vae=36",
-            "--enable-torch-compile", "false",
-            "--seed", str(task.seed),
-            "--num-inference-steps", str(task.num_inference_steps),
-            "--prompt", task.prompt,
-            "--output-file-path", str(output_mp4),
-            "--save-output"
-        ]
+        # Build command based on mode
+        if settings.mock_mode:
+            cmd = [
+                sys.executable,
+                str(WORKSPACE_ROOT / "vstudio" / "mock_runner.py"),
+                "--config", str(config_file),
+                "--model-path", settings.h3_root,
+                "--model-variant", "fl2va",
+                "--num-gpus", "1",
+                "--num-inference-steps", str(task.num_inference_steps),
+                "--prompt", task.prompt,
+                "--output-file-path", str(output_mp4),
+                "--save-output"
+            ]
+        else:
+            cmd = [
+                f"{settings.h3_env}/bin/sglang", "generate",
+                "--config", str(config_file),
+                "--model-path", settings.h3_root,
+                "--model-variant", "fl2va",
+                "--num-gpus", "1",
+                "--encoder-parallel", "auto",
+                "--performance-mode", "memory",
+                "--layerwise-offload-components", "dit,text_encoder,vae",
+                "--dit-offload-prefetch-size", "1",
+                "--dit-layerwise-resident-layers", "4",
+                "--layerwise-resident-layers", "video_vae=36",
+                "--enable-torch-compile", "false",
+                "--seed", str(task.seed),
+                "--num-inference-steps", str(task.num_inference_steps),
+                "--prompt", task.prompt,
+                "--output-file-path", str(output_mp4),
+                "--save-output"
+            ]
 
         env = os.environ.copy()
         env["H3_ENV"] = settings.h3_env
@@ -186,22 +215,32 @@ class EngineManager:
         env["SGLANG_DIFFUSION_CACHE_ROOT"] = f"{settings.cache_dir}/sgl_diffusion"
         env["PYTHONUNBUFFERED"] = "1"
 
-        logger.info(f"Starting execution for task {task.task_id}: {task.prompt[:60]}...")
+        logger.info(f"Starting execution for task {task.task_id}: {task.prompt[:60]}")
 
+        proc = None
+        cancelled = False
         try:
             with open(log_file, "w", encoding="utf-8") as out_f:
+                # P0-2: start_new_session=True creates an independent process group
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     stdout=out_f,
                     stderr=asyncio.subprocess.STDOUT,
-                    env=env
+                    env=env,
+                    start_new_session=True
                 )
                 self.current_process = proc
+                self.current_pgid = proc.pid
                 returncode = await proc.wait()
 
-            if returncode == 0 and output_mp4.exists() and output_mp4.stat().st_size > 10000:
-                # Link output to workspace
+            # Check if task was cancelled while running
+            latest_task = self.queue.get(task.task_id)
+            if latest_task and latest_task.status == TaskStatus.CANCELLED:
+                cancelled = True
+                logger.info(f"Task {task.task_id} was cancelled by user.")
+            elif returncode == 0 and output_mp4.exists() and output_mp4.stat().st_size > 5000:
                 try:
+                    Path(settings.outputs_dir).mkdir(parents=True, exist_ok=True)
                     if workspace_output_mp4.exists() or workspace_output_mp4.is_symlink():
                         workspace_output_mp4.unlink()
                     workspace_output_mp4.symlink_to(output_mp4)
@@ -216,58 +255,83 @@ class EngineManager:
             else:
                 task.status = TaskStatus.FAILED
                 task.completed_at = time.time()
-                task.error_message = f"Process exited with code {returncode}. Check log at {log_file}."
+                task.error_message = f"进程非正常退出 (退出码 {returncode})，详见日志: {log_file.name}"
                 logger.error(f"Task {task.task_id} failed: {task.error_message}")
 
+        except asyncio.CancelledError:
+            cancelled = True
+            task.status = TaskStatus.CANCELLED
+            task.completed_at = time.time()
+            task.error_message = "任务被用户手动取消"
+            logger.info(f"Task {task.task_id} asyncio cancelled.")
+            raise
         except Exception as e:
             task.status = TaskStatus.FAILED
             task.completed_at = time.time()
-            task.error_message = str(e)
+            task.error_message = f"执行异常: {e}"
             logger.error(f"Execution error for task {task.task_id}: {e}", exc_info=True)
         finally:
+            # P0-1: Task finished or failed, explicitly reset engine state so next task executes
+            if not cancelled:
+                self.queue.update(task)
             self.current_process = None
+            self.current_pgid = None
             self.current_task_id = None
             self.last_activity_time = time.time()
-            # If there are no more pending tasks, transition to READY (idle countdown starts)
-            # or if in one-off job mode, free GPU immediately.
-            if not self.queue.get_pending():
-                self.state = EngineState.READY
-            self.queue.update(task)
+            self._is_busy = False
+            self.state = EngineState.IDLE
+
+    async def cancel_task(self, task_id: str) -> bool:
+        """P0-2: Cancel a specific task (queued or processing) without affecting other tasks."""
+        logger.info(f"Requested cancellation for task {task_id}")
+        
+        # Case 1: Task is QUEUED
+        if self.queue.cancel_queued_task(task_id):
+            logger.info(f"Queued task {task_id} marked CANCELLED directly.")
+            return True
+
+        # Case 2: Task is currently PROCESSING
+        if self.current_task_id == task_id and self.current_process and self.current_pgid:
+            logger.info(f"Killing process group {self.current_pgid} for task {task_id}...")
+            self.queue.mark_cancelled(task_id, reason="任务被用户手动取消")
+            pgid = self.current_pgid
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+                # Wait up to 3s for clean exit
+                for _ in range(30):
+                    await asyncio.sleep(0.1)
+                    if self.current_process is None or self.current_process.returncode is not None:
+                        break
+                else:
+                    logger.warning(f"Process group {pgid} did not terminate on SIGTERM, sending SIGKILL...")
+                    try:
+                        os.killpg(pgid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            except ProcessLookupError:
+                pass
+            except Exception as e:
+                logger.error(f"Error terminating process group {pgid}: {e}")
+
+            if self.current_task_id == task_id:
+                self.current_process = None
+                self.current_pgid = None
+                self.current_task_id = None
+                self.state = EngineState.IDLE
+                self._is_busy = False
+            return True
+
+        return False
 
     async def stop_engine(self):
-        """Immediately stop the engine and release 100% GPU VRAM."""
+        """P0-2: Terminate currently running task process group only. No user-wide pkill."""
         self.state = EngineState.STOPPING
-        logger.info("Stopping engine and terminating any running GPU processes...")
-        if self.current_process:
-            try:
-                self.current_process.terminate()
-                await asyncio.sleep(2)
-                if self.current_process.returncode is None:
-                    self.current_process.kill()
-            except Exception as e:
-                logger.warning(f"Error terminating current process: {e}")
-            self.current_process = None
+        logger.info("Stopping engine...")
+        if self.current_task_id:
+            await self.cancel_task(self.current_task_id)
 
-        # Clean up any orphaned sglang processes belonging to current user majiale
-        try:
-            subprocess.run(
-                "pkill -u majiale -f 'sglang generate' || true",
-                shell=True,
-                check=False,
-                timeout=5
-            )
-        except Exception:
-            pass
-
-        self.state = EngineState.STOPPED
+        self.state = EngineState.IDLE
         self.current_task_id = None
+        self._is_busy = False
         self.last_activity_time = time.time()
-        logger.info("Engine stopped. GPU VRAM released.")
-
-    async def start_engine(self):
-        """Manual prewarm/start."""
-        if self.state in (EngineState.READY, EngineState.GENERATING, EngineState.STARTING):
-            return
-        self.state = EngineState.READY
-        self.last_activity_time = time.time()
-        logger.info("Engine marked READY for incoming generation requests.")
+        logger.info("Engine stopped cleanly.")
