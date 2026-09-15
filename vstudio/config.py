@@ -13,6 +13,7 @@ class Config(BaseModel):
     engine_host: str = os.getenv("ENGINE_HOST", "127.0.0.1")
     engine_port: int = int(os.getenv("ENGINE_PORT", "30000"))
     engine_mode: str = os.getenv("ENGINE_MODE", "server")  # 'server' or 'job'
+    mock_mode: bool = os.getenv("VSTUDIO_MOCK_MODE", "0") in ("1", "true", "True")
 
     # Idle Auto-Shutdown config (default: 15 minutes = 900 seconds)
     idle_timeout_seconds: int = int(os.getenv("IDLE_TIMEOUT_SECONDS", "900"))
