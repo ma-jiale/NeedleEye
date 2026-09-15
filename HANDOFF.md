@@ -36,10 +36,12 @@
   2. 创建 `$CUDA_HOME/lib/libcudart.so -> libcudart.so.13` 等软链；
   3. 脚本中导出 `LD_LIBRARY_PATH="$CUDA_HOME/lib:$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"`。
 
-### 3. 多人共用显卡下的 Scale-to-Zero 架构
-- **轻量网关**：FastAPI 服务占用 0 显存，提供 Web 界面（7860 端口）与任务状态跟踪。
-- **分层流式计算（Layerwise Offloading）**：绝大部分 134G 参数放内存，GPU 仅流式保留 4 层计算块，峰值显存锁定在 18.2 GiB，永不因资源不足 OOM。
-- **智能生命周期**：任务来时按需启动；任务完成后闲置超过指定阈值（默认 15 分钟）自动杀掉 worker 进程并释放显存；提供前端一键【立即释放显存】。
+### 3. 多人共用显卡下的按需隔离与资源调度架构
+- **轻量网关**：FastAPI 服务占用 0 显存，提供 Web 界面（7860 端口）、REST API 与任务状态追踪。
+- **分层按需流式卸载（Layerwise Offloading）**：将 134 GiB 参数主体放于 CPU 锁页内存，GPU 上仅流式驻留 4 层 DiT/VAE 计算块，将 768p 4s 任务峰值显存降至约 18.2 GiB（相比常驻模式的大显存占用极大降低了 OOM 风险，以冷启动约 20~30 分钟和各层往返传输耗时为权衡代价）。
+- **任务队列解耦与容错**：队列与引擎状态彻底分离，支持连续多任务提交、异常单任务自动隔离跳过、重启自动清理遗留任务。
+- **精准进程组隔离（P0 Process Isolation）**：每个推理任务由 `start_new_session=True` 创建独立会话组（PGID），取消任务或停止服务时仅向自身 PGID 发送 `SIGTERM`/`SIGKILL`，杜绝孤儿子进程，不影响同系统其他应用。
+- **Mock 快速测试套件**：提供 `tests/test_p0.py`，结合 mock 推理器实现毫秒级自动化验证。
 
 ## 服务与启动方式
 
