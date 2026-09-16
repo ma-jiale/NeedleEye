@@ -437,6 +437,7 @@ async function retryCurrentTask() {
 }
 
 function dismissTaskCard() {
+  stopActiveTaskTimer();
   const card = document.getElementById('unified-task-card');
   if (card) card.classList.add('hidden');
   currentLockedTaskId = null;
@@ -529,45 +530,82 @@ async function pollTasks() {
   }
 }
 
-const taskEtaLogs = new Map();
-let etaRequestPending = false;
+// ==================== 实时动态耗时计时器 (Elapsed Timer) ====================
+let activeTaskTimer = null;
+let activeTaskForTimer = null;
+let pendingTasksForTimer = [];
 
-function updateTaskEta(task) {
-  const label = document.getElementById('task-status-text');
-  if (!label) return;
-
-  const cached = taskEtaLogs.get(task.task_id);
-  const freshLog = cached && Date.now() - cached.changedAt < 90000 ? cached.text : '';
-  const estimated = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache, freshLog) : '';
-  if (estimated) {
-    label.textContent = `${estimated}，优先处理中...`;
-  } else {
-    label.textContent = '预计等待约 1–2 分钟，优先处理中...';
+/**
+ * 格式化秒数为 mm:ss 或 hh:mm:ss
+ */
+function formatDuration(totalSeconds) {
+  if (isNaN(totalSeconds) || totalSeconds < 0) return '00:00';
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const seconds = s % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   }
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
 
-  if (task.status !== 'PROCESSING' || etaRequestPending ||
-      (cached && Date.now() - cached.fetchedAt < 15000)) return;
-  etaRequestPending = true;
-  fetch(`api/tasks/${task.task_id}/log?tail_lines=40`, {signal: AbortSignal.timeout(8000)})
-    .then(async response => {
-      if (!response.ok) return;
-      const text = await response.text();
-      taskEtaLogs.set(task.task_id, {
-        text, fetchedAt: Date.now(),
-        changedAt: cached && cached.text === text ? cached.changedAt : Date.now()
-      });
-      if (currentUser && currentLockedTaskId === task.task_id &&
-          allTasksCache.some(t => t.task_id === task.task_id && t.status === 'PROCESSING')) {
-        const entry = taskEtaLogs.get(task.task_id);
-        const est = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache,
-          Date.now() - entry.changedAt < 90000 ? text : '') : '';
-        if (est) {
-          label.textContent = `${est}，优先处理中...`;
-        }
-      }
-    })
-    .catch(() => {})
-    .finally(() => { etaRequestPending = false; });
+/**
+ * 基于后端稳定时间戳（created_at / started_at）的秒级无漂移实时计算
+ */
+function updateTaskElapsedText() {
+  if (!activeTaskForTimer) return;
+  const statusText = document.getElementById('task-status-text');
+  if (!statusText) return;
+
+  const task = activeTaskForTimer;
+  const now = Date.now();
+  const createdMs = typeof task.created_at === 'number' ? task.created_at * 1000 : now;
+
+  if (task.status === 'QUEUED') {
+    const queueIndex = pendingTasksForTimer.findIndex(t => t.task_id === task.task_id);
+    const queueElapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
+    const timeStr = formatDuration(queueElapsed);
+    if (queueIndex > 0) {
+      statusText.innerText = `排队中 (前面还有 ${queueIndex} 个) · 已等待 ${timeStr}`;
+    } else {
+      statusText.innerText = `排队中 · 已等待 ${timeStr}`;
+    }
+  } else if (task.status === 'PROCESSING') {
+    const startedMs = typeof task.started_at === 'number' ? task.started_at * 1000 : createdMs;
+    const runElapsed = Math.max(0, Math.floor((now - startedMs) / 1000));
+    const runStr = formatDuration(runElapsed);
+    const queueDuration = (task.started_at && task.created_at && (task.started_at - task.created_at >= 3))
+      ? Math.floor(task.started_at - task.created_at)
+      : 0;
+
+    if (queueDuration > 0) {
+      statusText.innerText = `正在生成 · 已运行 ${runStr}（排队耗时 ${formatDuration(queueDuration)}）`;
+    } else {
+      statusText.innerText = `正在生成 · 已运行 ${runStr}`;
+    }
+  }
+}
+
+function startActiveTaskTimer(task, pendingTasks) {
+  activeTaskForTimer = task;
+  pendingTasksForTimer = pendingTasks || [];
+
+  // 立即刷新文本，消除视觉延迟
+  updateTaskElapsedText();
+
+  // 如果尚未启动秒级定时器，则启动
+  if (!activeTaskTimer && (task.status === 'QUEUED' || task.status === 'PROCESSING')) {
+    activeTaskTimer = setInterval(updateTaskElapsedText, 1000);
+  }
+}
+
+function stopActiveTaskTimer() {
+  if (activeTaskTimer) {
+    clearInterval(activeTaskTimer);
+    activeTaskTimer = null;
+  }
+  activeTaskForTimer = null;
 }
 
 function updateLockedTaskCard(task, pendingTasks) {
@@ -610,16 +648,13 @@ function updateLockedTaskCard(task, pendingTasks) {
   const statusText = document.getElementById('task-status-text');
 
   if (task.status === 'QUEUED') {
-    const queueIndex = pendingTasks.findIndex(t => t.task_id === task.task_id);
     dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
-    statusText.innerText = queueIndex <= 0
-      ? '预计等待约 1–2 分钟，优先处理中...'
-      : `前面还有 ${queueIndex} 个任务排队中，轮到后自动开始`;
+    startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'PROCESSING') {
     dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
@@ -627,15 +662,28 @@ function updateLockedTaskCard(task, pendingTasks) {
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
-    updateTaskEta(task);
+    startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'COMPLETED') {
+    stopActiveTaskTimer();
     dreamyBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     playerBox.classList.remove('hidden');
     waitingActions.classList.add('hidden');
     completedActions.classList.remove('hidden');
     statusIcon.classList.add('hidden');
-    statusText.innerHTML = '<span class="text-emerald-600 font-medium flex items-center space-x-1"><span>●</span><span>生成完成</span></span>';
+
+    const runDuration = (task.started_at && task.completed_at)
+      ? Math.max(0, Math.floor(task.completed_at - task.started_at))
+      : (task.completed_at && task.created_at ? Math.max(0, Math.floor(task.completed_at - task.created_at)) : 0);
+    const queueDuration = (task.started_at && task.created_at && (task.started_at - task.created_at >= 3))
+      ? Math.floor(task.started_at - task.created_at)
+      : 0;
+
+    let timeSummary = `耗时 ${formatDuration(runDuration)}`;
+    if (queueDuration > 0) {
+      timeSummary += `（排队 ${formatDuration(queueDuration)}）`;
+    }
+    statusText.innerHTML = `<span class="text-emerald-600 font-medium flex items-center space-x-1"><span>●</span><span>生成完成 · ${timeSummary}</span></span>`;
 
     const player = document.getElementById('task-video-player');
     const videoSrc = `api/tasks/${task.task_id}/video`;
@@ -651,6 +699,7 @@ function updateLockedTaskCard(task, pendingTasks) {
       a.click();
     };
   } else if (task.status === 'FAILED') {
+    stopActiveTaskTimer();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -660,6 +709,7 @@ function updateLockedTaskCard(task, pendingTasks) {
     statusText.innerText = '生成未成功';
     document.getElementById('task-error-reason').innerText = task.error_message || '服务异常中断';
   } else if (task.status === 'CANCELLED') {
+    stopActiveTaskTimer();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -745,9 +795,20 @@ function renderQueuePage(pending, finishedOrFailed) {
     return;
   }
 
-  let html = '';
+  const now = Date.now();
   pending.forEach((t, idx) => {
     const isProcessing = t.status === 'PROCESSING';
+    let timeLabel = '';
+    const createdMs = typeof t.created_at === 'number' ? t.created_at * 1000 : now;
+    if (isProcessing) {
+      const startedMs = typeof t.started_at === 'number' ? t.started_at * 1000 : createdMs;
+      const elapsed = Math.max(0, Math.floor((now - startedMs) / 1000));
+      timeLabel = `已运行 ${formatDuration(elapsed)}`;
+    } else {
+      const elapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
+      timeLabel = `已等待 ${formatDuration(elapsed)}`;
+    }
+
     html += `
       <div class="bg-white rounded-2xl border ${isProcessing ? 'border-blue-200 shadow-xs' : 'border-gray-200'} p-4 flex items-center justify-between">
         <div class="flex items-center space-x-3 min-w-0">
@@ -757,7 +818,7 @@ function renderQueuePage(pending, finishedOrFailed) {
           <div class="space-y-0.5 min-w-0">
             <div class="flex items-center space-x-2 text-xs">
               <span class="font-medium ${isProcessing ? 'text-blue-600' : 'text-gray-500'}">
-                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`}
+                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`} · ${timeLabel}
               </span>
               <span class="text-gray-300">｜</span>
               <span class="text-gray-400 font-mono text-[11px]">${t.aspect_ratio || '16:9'}</span>
@@ -774,9 +835,14 @@ function renderQueuePage(pending, finishedOrFailed) {
 
   finishedOrFailed.slice(0, 5).forEach(t => {
     const isFailed = t.status === 'FAILED';
+    const isCompleted = t.status === 'COMPLETED';
+    let durationNote = '';
+    if (isCompleted && t.started_at && t.completed_at) {
+      durationNote = ` · 耗时 ${formatDuration(t.completed_at - t.started_at)}`;
+    }
     html += `
       <div class="bg-white/70 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-70">
-        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : '已取消'}</span></p>
+        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
         <button onclick="recreateFromTask('${t.task_id}')" class="text-gray-500 hover:text-black">再次创作</button>
       </div>
     `;
@@ -802,7 +868,12 @@ function openDetailModal(taskId) {
   const videoUrl = `api/tasks/${task.task_id}/video`;
   player.src = videoUrl;
   promptEl.innerText = task.prompt;
-  timeEl.innerText = formatRelativeTime(task.created_at);
+
+  let timeStr = formatRelativeTime(task.created_at);
+  if (task.started_at && task.completed_at) {
+    timeStr += ` · 耗时 ${formatDuration(task.completed_at - task.started_at)}`;
+  }
+  timeEl.innerText = timeStr;
 
   downloadBtn.onclick = () => {
     const a = document.createElement('a');
