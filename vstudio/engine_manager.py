@@ -12,10 +12,12 @@ from typing import Dict, List, Optional
 
 from vstudio.config import WORKSPACE_ROOT, settings
 from vstudio.task_queue import TaskQueue, TaskStatus, VideoTask
+from vstudio.resident_runtime import ResidentRuntime
 
 logger = logging.getLogger("vstudio.engine")
 
 class EngineState(str, Enum):
+    READY = "READY"         # Resident model loaded, no generation in progress
     IDLE = "IDLE"           # No inference process running, 0 extra VRAM
     STARTING = "STARTING"   # Process spawning / loading weights
     BUSY = "BUSY"           # Actively running a generation task
@@ -34,6 +36,8 @@ class EngineManager:
         self._worker_loop_task: Optional[asyncio.Task] = None
         self._is_busy: bool = False
         self._shutdown_event = asyncio.Event()
+        self.runtime = ResidentRuntime()
+        self._resident_request = None
 
     def get_gpu_telemetry(self) -> Dict:
         """Query real-time GPU statistics via nvidia-smi. Return available=False on failure."""
@@ -67,7 +71,7 @@ class EngineManager:
         now = time.time()
         idle_elapsed = max(0, int(now - self.last_activity_time))
         # When engine is IDLE and has no tasks, idle countdown applies if in server mode
-        idle_remaining = max(0, self.idle_timeout - idle_elapsed) if self.state == EngineState.IDLE else 0
+        idle_remaining = max(0, int(self.idle_timeout - (time.monotonic() - self.runtime.last_used))) if self.state == EngineState.READY else 0
 
         return {
             "state": self.state.value,
@@ -80,6 +84,7 @@ class EngineManager:
 
     def set_idle_timeout(self, seconds: int):
         self.idle_timeout = max(30, seconds)
+        self.runtime.last_used = time.monotonic()
         self.last_activity_time = time.time()
         logger.info(f"Updated idle timeout to {self.idle_timeout}s")
 
@@ -101,12 +106,21 @@ class EngineManager:
             self._monitor_task.cancel()
         if self._worker_loop_task:
             self._worker_loop_task.cancel()
+        await asyncio.gather(*(t for t in [self._monitor_task, self._worker_loop_task] if t),
+                             return_exceptions=True)
+        await self.runtime.close()
 
     async def _idle_monitor_loop(self):
         """Monitors idle time when no tasks are active."""
         while not self._shutdown_event.is_set():
             await asyncio.sleep(3)
             try:
+                if settings.engine_mode == 'server' and not settings.mock_mode:
+                    await self.runtime.release_if_idle(self.idle_timeout, lambda:
+                        not self._is_busy and not self.current_task_id and not self.queue.get_pending())
+                    if not self._is_busy:
+                        self.state = EngineState.READY if self.runtime.alive else EngineState.IDLE
+                    continue
                 if self.state == EngineState.IDLE and not self._is_busy:
                     pending = self.queue.get_pending()
                     if not pending and not self.current_task_id:
@@ -135,6 +149,51 @@ class EngineManager:
                 self.state = EngineState.IDLE
 
     async def _execute_task(self, task: VideoTask):
+        if settings.engine_mode == 'server' and not settings.mock_mode:
+            await self._execute_resident_task(task)
+        else:
+            await self._execute_job_task(task)
+
+    async def _execute_resident_task(self, task):
+        self._is_busy = True
+        self.current_task_id = task.task_id
+        self.state = EngineState.STARTING
+        task.status = TaskStatus.PROCESSING
+        task.started_at = time.time()
+        self.queue.update(task)
+        try:
+            directory = Path(settings.data_root) / 'stage1' / f'run-{task.task_id}'
+            directory.mkdir(parents=True, exist_ok=True)
+            output = directory / f'{task.task_id}.mp4'
+            log = directory / 'generate.log'
+            task.log_file_path = str(log)
+            self.queue.update(task)
+            def ready():
+                self.state = EngineState.BUSY
+            self._resident_request = asyncio.create_task(self.runtime.generate(task, output, log, ready))
+            await self._resident_request
+            task.status = TaskStatus.COMPLETED
+            task.output_video_path = str(output)
+            task.progress = 100
+        except asyncio.CancelledError:
+            task.status = TaskStatus.CANCELLED
+            task.error_message = '任务已取消'
+            if self._shutdown_event.is_set():
+                raise
+        except Exception as exc:
+            task.status = TaskStatus.FAILED
+            task.error_message = str(exc)
+            logger.exception('Resident generation failed')
+        finally:
+            task.completed_at = time.time()
+            self.queue.update(task)
+            self._resident_request = None
+            self.current_task_id = None
+            self._is_busy = False
+            self.last_activity_time = time.time()
+            self.state = EngineState.READY if self.runtime.alive else EngineState.IDLE
+
+    async def _execute_job_task(self, task: VideoTask):
         self._is_busy = True
         self.current_task_id = task.task_id
         self.state = EngineState.BUSY
@@ -284,6 +343,11 @@ class EngineManager:
     async def cancel_task(self, task_id: str) -> bool:
         """P0-2: Cancel a specific task (queued or processing) without affecting other tasks."""
         logger.info(f"Requested cancellation for task {task_id}")
+        if self.current_task_id == task_id and self._resident_request is not None:
+            request = self._resident_request
+            request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+            return True
         
         # Case 1: Task is QUEUED
         if self.queue.cancel_queued_task(task_id):
@@ -329,6 +393,7 @@ class EngineManager:
         logger.info("Stopping engine...")
         if self.current_task_id:
             await self.cancel_task(self.current_task_id)
+        await self.runtime.close()
 
         self.state = EngineState.IDLE
         self.current_task_id = None

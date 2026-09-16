@@ -23,6 +23,7 @@ class TaskCreateReq(BaseModel):
 
 class VideoTask(BaseModel):
     task_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
+    owner_id: str = "majiale"
     prompt: str
     short_edge: int = 768
     aspect_ratio: str = "16:9"
@@ -37,6 +38,7 @@ class VideoTask(BaseModel):
     log_file_path: Optional[str] = None
     error_message: Optional[str] = None
     progress: int = 0  # 0 to 100
+
 
 class TaskQueue:
     def __init__(self, storage_file: Path):
@@ -80,8 +82,11 @@ class TaskQueue:
     def get(self, task_id: str) -> Optional[VideoTask]:
         return self.tasks.get(task_id)
 
-    def list_all(self) -> List[VideoTask]:
-        return sorted(self.tasks.values(), key=lambda t: t.created_at, reverse=True)
+    def list_all(self, owner_id: Optional[str] = None) -> List[VideoTask]:
+        all_tasks = sorted(self.tasks.values(), key=lambda t: t.created_at, reverse=True)
+        if owner_id:
+            return [t for t in all_tasks if getattr(t, "owner_id", "majiale") == owner_id]
+        return all_tasks
 
     def get_pending(self) -> List[VideoTask]:
         """Returns all queued tasks sorted by creation time."""
