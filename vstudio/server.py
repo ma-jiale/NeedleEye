@@ -52,6 +52,7 @@ async def lifespan(app: FastAPI):
     await engine_manager.start_background_loops()
     yield
     # Shutdown
+    await engine_manager.stop_background_loops()
     await engine_manager.stop_engine()
 
 app = FastAPI(title="V-Studio Service", version="1.0.0", lifespan=lifespan)
