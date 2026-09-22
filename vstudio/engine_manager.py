@@ -38,9 +38,17 @@ class EngineManager:
         self._shutdown_event = asyncio.Event()
         self.runtime = ResidentRuntime()
         self._resident_request = None
+        self._gpu_cache: Optional[Dict] = None
+        self._gpu_cache_ts: float = 0.0
 
     def get_gpu_telemetry(self) -> Dict:
-        """Query real-time GPU statistics via nvidia-smi. Return available=False on failure."""
+        """Query real-time GPU statistics via nvidia-smi. Return available=False on failure.
+
+        Cached for a few seconds so UI polling does not spawn a subprocess per request.
+        """
+        now = time.monotonic()
+        if self._gpu_cache is not None and now - self._gpu_cache_ts < 3.0:
+            return dict(self._gpu_cache)
         try:
             cmd = [
                 "nvidia-smi",
@@ -50,7 +58,7 @@ class EngineManager:
             output = subprocess.check_output(cmd, text=True, timeout=3).strip()
             parts = [p.strip() for p in output.split(",")]
             if len(parts) >= 7:
-                return {
+                result = {
                     "available": True,
                     "name": parts[0],
                     "total_mb": parts[1],
@@ -60,6 +68,9 @@ class EngineManager:
                     "temp_c": parts[5],
                     "power_w": parts[6],
                 }
+                self._gpu_cache = result
+                self._gpu_cache_ts = now
+                return dict(result)
         except Exception as e:
             logger.debug(f"GPU telemetry query failed: {e}")
         return {
@@ -79,6 +90,8 @@ class EngineManager:
             "idle_timeout_seconds": self.idle_timeout,
             "idle_elapsed_seconds": idle_elapsed,
             "idle_remaining_seconds": idle_remaining,
+            "model_alive": self.runtime.alive,
+            "loading_started_at": self.runtime.loading_started_at,
             "gpu": self.get_gpu_telemetry(),
         }
 

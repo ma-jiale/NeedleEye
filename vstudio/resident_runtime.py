@@ -16,6 +16,8 @@ class ResidentRuntime:
         self.process = None
         self.lock = asyncio.Lock()
         self.last_used = time.monotonic()
+        # Epoch seconds when the serve process began loading; None when not loading/loaded.
+        self.loading_started_at = None
         self._pump = None
         self._log = None
 
@@ -65,6 +67,7 @@ class ResidentRuntime:
             self.process = await asyncio.create_subprocess_exec(
                 *self.command(), env=self.environment(), start_new_session=True,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            self.loading_started_at = time.time()
             self._pump = asyncio.create_task(self._copy_logs(self.process.stdout))
         deadline = time.monotonic() + settings.model_start_timeout_seconds
         while time.monotonic() < deadline:
@@ -152,6 +155,7 @@ class ResidentRuntime:
             await asyncio.gather(self._pump, return_exceptions=True)
         self._pump = None
         self.process = None
+        self.loading_started_at = None
 
     async def close(self):
         async with self.lock:

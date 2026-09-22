@@ -296,6 +296,17 @@
 
           </div>
 
+          <!-- Model Loading Progress (加载阶段估算进度，不伪造真实百分比) -->
+          <div id="task-load-progress" class="hidden w-full max-w-2xl pt-3 px-0.5">
+            <div class="h-1 w-full rounded-full bg-gray-200/80 overflow-hidden">
+              <div id="task-load-progress-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-blue-400 to-indigo-500 transition-all duration-700 ease-out"></div>
+            </div>
+            <div class="flex justify-between items-center text-[10px] text-gray-400 mt-1.5">
+              <span id="task-load-progress-label">模型加载中 · 可以先去做别的，完成会通知你</span>
+              <span id="task-load-progress-eta" class="flex-shrink-0 ml-3">预计 20~30 分钟</span>
+            </div>
+          </div>
+
           <!-- Bottom Status Line (即梦AI完全一致：⏱ 预计等待 XX，优先处理中...   取消生成) -->
           <div id="task-status-row" class="w-full max-w-2xl flex items-center justify-between text-xs text-gray-500 pt-2.5 px-0.5">
             
@@ -338,6 +349,15 @@
 
           </div>
 
+        </div>
+
+        <!-- Notification Opt-in (提交任务后一次性询问，绝不进站就弹权限) -->
+        <div id="notify-optin" class="hidden w-full max-w-3xl mt-3 flex items-center justify-between bg-blue-50/70 border border-blue-100 rounded-2xl px-4 py-2.5">
+          <span class="text-xs text-gray-600">任务已提交。允许通知，模型加载完成和视频完成时我会叫你，期间你可以去做别的事。</span>
+          <div class="flex items-center space-x-2 flex-shrink-0 ml-4">
+            <button onclick="enableNotifications()" class="px-3 py-1 rounded-full bg-black text-white text-[11px] font-medium hover:bg-neutral-800 transition">好呀</button>
+            <button onclick="dismissNotifyOptin()" class="px-2.5 py-1 text-[11px] text-gray-400 hover:text-gray-600 transition">不用了</button>
+          </div>
         </div>
 
         <!-- ==================== Recent Works (最近作品) ==================== -->
@@ -492,6 +512,9 @@
   </div>
 
   <script src="static/app.js?v=timer1"></script>
+
+  <!-- Toast Stack (轻量通知，右下角自动消失) -->
+  <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>
 
 </body>
 </html>

@@ -269,12 +269,15 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task_resp.status_code, 200)
         self.assertEqual(task_resp.json()["status"], "CANCELLED")
 
-        # 8. 引擎状态检查
+        # 8. 引擎状态检查（含模型加载反馈字段）
         resp_status = client.get("/api/engine/status")
         self.assertEqual(resp_status.status_code, 200)
         status_data = resp_status.json()
         self.assertIn("state", status_data)
         self.assertIn("gpu", status_data)
+        self.assertIn("model_alive", status_data)
+        self.assertIn("loading_started_at", status_data)
+        self.assertIsNone(status_data["loading_started_at"])
 
         # 9. 删除已取消任务
         del_resp = client.delete(f"/api/tasks/{task_id}")

@@ -11,6 +11,14 @@ let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
 let isSubmitting = false;
 
+// 引擎状态缓存（用于区分「模型加载中」与「正在生成」）
+let engineStatus = null;
+let prevEngineState = null;
+// 任务状态跃迁记录（用于生成完成/失败提醒，首次见到的任务不通知）
+let trackedTaskStates = {};
+
+const LOAD_EXPECT_SECONDS = 30 * 60; // 加载预计上限 30 分钟，用于估算进度条
+
 // ==================== 1. 账户认证与弹窗状态机 ====================
 
 async function checkAuth(isInitial = false) {
@@ -21,6 +29,8 @@ async function checkAuth(isInitial = false) {
       currentUser = data.user;
       updateAuthUI();
       await pollTasks();
+      await pollEngineStatus();
+      maybeShowNotifyOptin();
     } else {
       currentUser = null;
       updateAuthUI();
@@ -387,6 +397,8 @@ async function submitCreation() {
 
     showTaskCard(task);
     await pollTasks();
+    await pollEngineStatus();
+    maybeShowNotifyOptin();
 
   } catch (err) {
     alert(`网络连接异常: ${err}`);
@@ -485,6 +497,27 @@ async function pollTasks() {
     const tasks = await res.json();
     allTasksCache = tasks;
 
+    // 终态跃迁检测：仅通知「本页面亲眼见过排队/运行中」的任务，刷新页面不补发历史通知
+    tasks.forEach(t => {
+      const prev = trackedTaskStates[t.task_id];
+      trackedTaskStates[t.task_id] = t.status;
+      if (!prev || prev === t.status) return;
+      const wasActive = prev === 'QUEUED' || prev === 'PROCESSING';
+      if (!wasActive) return;
+      if (t.status === 'COMPLETED') {
+        const preview = t.prompt && t.prompt.length > 30 ? t.prompt.slice(0, 30) + '…' : (t.prompt || '');
+        announce('视频生成完成 ✅', preview);
+        dismissNotifyOptin(true);
+      } else if (t.status === 'FAILED') {
+        announce('生成未成功', t.error_message || '点击查看原因');
+      }
+    });
+    // 清理已不存在的任务记录，避免字典无限增长
+    if (Object.keys(trackedTaskStates).length > 200) {
+      const liveIds = new Set(tasks.map(t => t.task_id));
+      Object.keys(trackedTaskStates).forEach(id => { if (!liveIds.has(id)) delete trackedTaskStates[id]; });
+    }
+
     const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
     const completed = tasks.filter(t => t.status === 'COMPLETED');
 
@@ -578,13 +611,53 @@ function updateTaskElapsedText() {
     const queueDuration = (task.started_at && task.created_at && (task.started_at - task.created_at >= 3))
       ? Math.floor(task.started_at - task.created_at)
       : 0;
+    const engineState = engineStatus ? engineStatus.state : null;
 
-    if (queueDuration > 0) {
-      statusText.innerText = `正在生成 · 已运行 ${runStr}（排队耗时 ${formatDuration(queueDuration)}）`;
+    if (engineState === 'STARTING') {
+      // 模型冷启动加载阶段：展示加载耗时而非「正在生成」
+      const loadStartMs = (engineStatus && engineStatus.loading_started_at)
+        ? engineStatus.loading_started_at * 1000
+        : startedMs;
+      const loadElapsed = Math.max(0, Math.floor((now - loadStartMs) / 1000));
+      statusText.innerText = `模型加载中 · 已用 ${formatDuration(loadElapsed)}（预计 20~30 分钟）`;
+      updateLoadProgress(loadElapsed);
+    } else if (!engineState) {
+      statusText.innerText = `准备中 · 已运行 ${runStr}`;
+      hideLoadProgress();
     } else {
-      statusText.innerText = `正在生成 · 已运行 ${runStr}`;
+      hideLoadProgress();
+      if (queueDuration > 0) {
+        statusText.innerText = `正在生成 · 已运行 ${runStr}（排队耗时 ${formatDuration(queueDuration)}）`;
+      } else {
+        statusText.innerText = `正在生成 · 已运行 ${runStr}`;
+      }
     }
   }
+}
+
+/**
+ * 模型加载估算进度条：按 20~30 分钟区间推算宽度，超时改为文字说明，不伪造真实百分比
+ */
+function updateLoadProgress(elapsedSeconds) {
+  const box = document.getElementById('task-load-progress');
+  const bar = document.getElementById('task-load-progress-bar');
+  const eta = document.getElementById('task-load-progress-eta');
+  if (!box || !bar || !eta) return;
+  box.classList.remove('hidden');
+  if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
+    bar.style.width = '100%';
+    eta.innerText = '加载耗时较长，属正常';
+  } else {
+    bar.style.width = `${(elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1)}%`;
+    eta.innerText = elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7
+      ? '接近 30 分钟，属正常'
+      : '预计 20~30 分钟';
+  }
+}
+
+function hideLoadProgress() {
+  const box = document.getElementById('task-load-progress');
+  if (box) box.classList.add('hidden');
 }
 
 function startActiveTaskTimer(task, pendingTasks) {
@@ -646,6 +719,7 @@ function updateLockedTaskCard(task, pendingTasks) {
   const completedActions = document.getElementById('task-completed-actions');
   const statusIcon = document.getElementById('task-status-icon');
   const statusText = document.getElementById('task-status-text');
+  const cancelBtn = document.getElementById('btn-cancel-task');
 
   if (task.status === 'QUEUED') {
     dreamyBox.classList.remove('hidden');
@@ -654,6 +728,8 @@ function updateLockedTaskCard(task, pendingTasks) {
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
+    hideLoadProgress();
+    if (cancelBtn) cancelBtn.innerText = '取消生成';
     startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'PROCESSING') {
     dreamyBox.classList.remove('hidden');
@@ -662,9 +738,14 @@ function updateLockedTaskCard(task, pendingTasks) {
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
+    // 加载阶段取消的语义是「停止加载并释放已启动的进程」
+    if (cancelBtn) {
+      cancelBtn.innerText = (engineStatus && engineStatus.state === 'STARTING') ? '取消加载' : '取消生成';
+    }
     startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'COMPLETED') {
     stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     playerBox.classList.remove('hidden');
@@ -700,6 +781,7 @@ function updateLockedTaskCard(task, pendingTasks) {
     };
   } else if (task.status === 'FAILED') {
     stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -710,6 +792,7 @@ function updateLockedTaskCard(task, pendingTasks) {
     document.getElementById('task-error-reason').innerText = task.error_message || '服务异常中断';
   } else if (task.status === 'CANCELLED') {
     stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -949,5 +1032,131 @@ checkAuth(true);
 setInterval(() => {
   if (currentUser) {
     pollTasks();
+    pollEngineStatus();
   }
 }, 3000);
+
+// ==================== 11. 引擎状态轮询 · 加载完成/任务完成提醒 ====================
+
+/**
+ * 轮询引擎状态；检测 STARTING → BUSY 跃迁 = 模型加载完成
+ */
+async function pollEngineStatus() {
+  try {
+    const res = await fetch('api/status');
+    if (!res.ok) return;
+    const st = await res.json();
+    const prev = prevEngineState;
+    engineStatus = st;
+    prevEngineState = st.state;
+
+    if (prev === 'STARTING' && st.state === 'BUSY') {
+      // 仅当本人有正在运行的任务时才提醒（引擎是全局的，任务列表只含本人任务）
+      const hasOwnProcessing = allTasksCache.some(t => t.status === 'PROCESSING');
+      if (hasOwnProcessing) {
+        announce('模型加载完成', '模型已就绪，开始生成视频（通常约 6 分钟）…');
+      }
+    }
+    // 任务卡处于 PROCESSING 时，加载阶段的取消按钮文案随状态刷新
+    const cancelBtn = document.getElementById('btn-cancel-task');
+    if (cancelBtn && st.state) {
+      const locked = allTasksCache.find(t => t.task_id === currentLockedTaskId);
+      if (locked && locked.status === 'PROCESSING') {
+        cancelBtn.innerText = st.state === 'STARTING' ? '取消加载' : '取消生成';
+      }
+    }
+  } catch (e) { /* 网络抖动静默降级，下一轮重试 */ }
+}
+
+/**
+ * 三层降级提醒：站内 toast（前台） + 系统通知（后台且已授权） + 标题闪烁（始终）
+ */
+function announce(title, body) {
+  showToast(title, body);
+  flashTitle(title);
+  const pageVisible = !document.hidden && document.hasFocus();
+  if (!pageVisible && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(title, { body: body || '', tag: 'vstudio-notify' });
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch (e) { /* 部分环境构造可能抛错，toast 已兜底 */ }
+  }
+}
+
+function showToast(title, body) {
+  const stack = document.getElementById('toast-stack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'pointer-events-auto bg-white border border-gray-200 rounded-2xl shadow-lg px-4 py-3 cursor-pointer opacity-0 translate-y-2 transition-all duration-300';
+  el.innerHTML = `
+    <p class="text-xs font-semibold text-gray-900 mb-0.5">${escapeHtml(title)}</p>
+    ${body ? `<p class="text-[11px] text-gray-500 line-clamp-2">${escapeHtml(body)}</p>` : ''}
+  `;
+  el.onclick = () => { window.focus(); el.remove(); };
+  stack.appendChild(el);
+  requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+  setTimeout(() => {
+    el.classList.add('opacity-0', 'translate-y-2');
+    setTimeout(() => el.remove(), 350);
+  }, 5000);
+}
+
+let flashTitleTimer = null;
+let flashTitleToggle = false;
+const BASE_DOCUMENT_TITLE = document.title;
+
+function flashTitle(message) {
+  stopFlashTitle();
+  flashTitleTimer = setInterval(() => {
+    flashTitleToggle = !flashTitleToggle;
+    document.title = flashTitleToggle ? `● ${message}` : BASE_DOCUMENT_TITLE;
+  }, 1200);
+}
+
+function stopFlashTitle() {
+  if (flashTitleTimer) {
+    clearInterval(flashTitleTimer);
+    flashTitleTimer = null;
+  }
+  flashTitleToggle = false;
+  document.title = BASE_DOCUMENT_TITLE;
+}
+
+window.addEventListener('focus', stopFlashTitle);
+
+// ==================== 12. 通知授权引导（一次性，绝不进站就弹权限） ====================
+
+function maybeShowNotifyOptin() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'default') return;
+  if (localStorage.getItem('vstudio_notify_optin')) return;
+  const hasPendingTask = allTasksCache.some(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+  const el = document.getElementById('notify-optin');
+  if (el && hasPendingTask) el.classList.remove('hidden');
+}
+
+function hideNotifyOptin() {
+  const el = document.getElementById('notify-optin');
+  if (el) el.classList.add('hidden');
+}
+
+function enableNotifications() {
+  if (!('Notification' in window)) return;
+  Notification.requestPermission().then(permission => {
+    localStorage.setItem('vstudio_notify_optin', permission === 'granted' ? 'granted' : 'dismissed');
+    hideNotifyOptin();
+    if (permission === 'granted') {
+      showToast('通知已开启', '模型加载完成和视频完成时会提醒你。');
+    }
+  }).catch(() => {
+    localStorage.setItem('vstudio_notify_optin', 'dismissed');
+    hideNotifyOptin();
+  });
+}
+
+function dismissNotifyOptin(completed) {
+  // completed=true 表示任务已走到终态，提示条自然收起但不写入「不再询问」
+  if (!completed && localStorage.getItem('vstudio_notify_optin')) return;
+  if (!completed) localStorage.setItem('vstudio_notify_optin', 'dismissed');
+  hideNotifyOptin();
+}
