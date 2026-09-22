@@ -51,8 +51,8 @@ async function checkAuth(isInitial = false) {
 }
 
 function updateAuthUI() {
-  const loginBtn = document.getElementById('header-btn-login');
-  const userInfo = document.getElementById('header-user-info');
+  const loginBtn = document.getElementById('sidebar-btn-login');
+  const userInfo = document.getElementById('sidebar-user-info');
 
   if (currentUser) {
     if (loginBtn) loginBtn.classList.add('hidden');
@@ -112,16 +112,20 @@ function applyAvatar(imgEl, boxEl) {
 function renderIdentityUI() {
   if (!currentUser) return;
   const nickname = currentUser.nickname || currentUser.username;
-  const btn = document.getElementById('header-user-btn');
+  const btn = document.getElementById('sidebar-user-btn');
   if (btn) {
     btn.title = `${nickname} (@${currentUser.username})`;
     btn.setAttribute('aria-label', `设置 · ${nickname}`);
   }
-  const nick = document.getElementById('settings-nickname');
+  const nick = document.getElementById('sidebar-nickname');
   if (nick) nick.innerText = nickname;
-  const uname = document.getElementById('settings-username');
+  const uname = document.getElementById('sidebar-handle');
   if (uname) uname.innerText = `@${currentUser.username}`;
-  applyAvatar(document.getElementById('header-avatar-img'), document.getElementById('header-avatar-identicon'));
+  const setNick = document.getElementById('settings-nickname');
+  if (setNick) setNick.innerText = nickname;
+  const setHandle = document.getElementById('settings-username');
+  if (setHandle) setHandle.innerText = `@${currentUser.username}`;
+  applyAvatar(document.getElementById('sidebar-avatar-img'), document.getElementById('sidebar-avatar-identicon'));
   applyAvatar(document.getElementById('settings-avatar-img'), document.getElementById('settings-avatar-identicon'));
   applyAvatar(document.getElementById('profile-avatar-img'), document.getElementById('profile-avatar-identicon'));
 }

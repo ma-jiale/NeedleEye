@@ -79,9 +79,35 @@
 
     </div>
 
-    <!-- Bottom Placeholder (纯净留白，无冗余运维信息) -->
-    <div class="p-4 text-[11px] text-gray-400">
-      <span>V Studio 1.0</span>
+    <!-- Account Zone (侧栏底部账户区：头像入口 / 登录入口 / 版本号) -->
+    <div class="p-3 border-t border-gray-100">
+      <!-- 已登录：头像 + 昵称，点击进入设置 -->
+      <div id="sidebar-user-info" class="hidden">
+        <button id="sidebar-user-btn" type="button" onclick="openSettingsModal()" aria-label="设置" title="个人设置" class="w-full flex items-center space-x-2.5 p-2 rounded-2xl hover:bg-gray-50 transition text-left">
+          <span class="flex-shrink-0 block">
+            <img id="sidebar-avatar-img" alt="" class="hidden w-9 h-9 rounded-full object-cover block">
+            <span id="sidebar-avatar-identicon" class="w-9 h-9 rounded-full bg-white border border-gray-200 overflow-hidden flex items-center justify-center p-1"></span>
+          </span>
+          <span class="min-w-0 flex-1">
+            <span id="sidebar-nickname" class="block text-xs font-semibold text-gray-900 truncate">majiale</span>
+            <span id="sidebar-handle" class="block text-[10px] text-gray-400 truncate">@majiale</span>
+          </span>
+          <svg class="w-3.5 h-3.5 text-gray-300 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 未登录：登录入口 -->
+      <button id="sidebar-btn-login" type="button" onclick="openLoginModal()" class="w-full flex items-center space-x-2.5 p-2 rounded-2xl hover:bg-gray-50 transition text-left">
+        <span class="w-9 h-9 rounded-full border border-dashed border-gray-300 flex items-center justify-center flex-shrink-0">
+          <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+          </svg>
+        </span>
+        <span class="text-xs font-semibold text-gray-700">登录</span>
+      </button>
     </div>
   </aside>
 
@@ -97,23 +123,10 @@
           </svg>
         </button>
       </div>
-      <!-- Top Right Header: Connection warning, Login button or User Profile -->
+      <!-- Top Right Header: 仅保留断线警告（账户入口在侧栏底部） -->
       <div class="flex items-center space-x-3">
         <div id="connection-warning" class="hidden text-xs text-red-500 font-medium flex items-center space-x-1">
           <span>● 服务连接中断</span>
-        </div>
-
-        <!-- 未登录状态：登录胶囊按钮 -->
-        <button id="header-btn-login" onclick="openLoginModal()" class="px-4 py-1.5 rounded-full border border-gray-200 bg-white/90 text-xs font-semibold text-gray-800 hover:bg-gray-50 shadow-xs transition">
-          登录
-        </button>
-
-        <!-- 已登录状态：纯点阵头像入口（点击进入设置） -->
-        <div id="header-user-info" class="hidden relative">
-          <button id="header-user-btn" type="button" onclick="openSettingsModal()" aria-label="设置" title="设置" class="block p-px rounded-full bg-white/90 border border-gray-200 hover:border-gray-300 hover:shadow-xs transition">
-            <img id="header-avatar-img" alt="" class="hidden w-10 h-10 rounded-full object-cover block">
-            <span id="header-avatar-identicon" class="w-10 h-10 rounded-full bg-white overflow-hidden flex items-center justify-center p-[5px]"></span>
-          </button>
         </div>
       </div>
     </header>
@@ -696,7 +709,7 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=profile2"></script>
+  <script src="static/app.js?v=profile3"></script>
 
   <!-- Toast Stack (轻量通知，右下角自动消失) -->
   <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>
