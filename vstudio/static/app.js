@@ -61,85 +61,72 @@ function updateAuthUI() {
   } else {
     if (loginBtn) loginBtn.classList.remove('hidden');
     if (userInfo) userInfo.classList.add('hidden');
-    closeUserMenu();
   }
 }
 
-// ==================== 账户头像、下拉菜单与个人设置 ====================
+// ==================== 账户点阵头像与分级设置 ====================
 
-// 未上传头像时按用户名生成稳定的渐变首字头像
-const AVATAR_GRADIENTS = [
-  ['#6366f1', '#38bdf8'],
-  ['#10b981', '#2dd4bf'],
-  ['#f43f5e', '#fb923c'],
-  ['#8b5cf6', '#e879f9'],
-  ['#f59e0b', '#fde047'],
-  ['#2563eb', '#818cf8'],
-];
 let avatarVersion = Date.now();
 
-function avatarGradient(seed) {
-  let hash = 0;
-  for (const ch of String(seed || '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+// 未上传头像时按用户名生成稳定的黑白点阵头像（5×5 左右对称，与像素 Logo 同一视觉语言）
+function identiconSvg(seed) {
+  let hash = 2166136261;
+  for (const ch of String(seed || '')) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const nextBit = () => {
+    hash ^= hash << 13; hash >>>= 0;
+    hash ^= hash >>> 17; hash >>>= 0;
+    hash ^= hash << 5; hash >>>= 0;
+    return hash & 1;
+  };
+  let rects = '';
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 3; col++) {
+      if (nextBit()) {
+        rects += `<rect x="${col}" y="${row}" width="1" height="1"/>`;
+        if (col < 2) rects += `<rect x="${4 - col}" y="${row}" width="1" height="1"/>`;
+      }
+    }
+  }
+  return `<svg viewBox="0 0 5 5" width="100%" height="100%" shape-rendering="crispEdges" fill="#111827" aria-hidden="true" focusable="false">${rects}</svg>`;
 }
 
-function applyAvatar(imgEl, fallbackEl) {
-  if (!imgEl || !fallbackEl) return;
-  const name = currentUser ? (currentUser.nickname || currentUser.username || '') : '';
-  const [from, to] = avatarGradient(currentUser ? currentUser.username : 'guest');
-  fallbackEl.style.background = `linear-gradient(135deg, ${from}, ${to})`;
-  fallbackEl.innerText = ((name.trim()[0] || 'U')).toUpperCase();
+function applyAvatar(imgEl, boxEl) {
+  if (!imgEl || !boxEl) return;
+  const seed = currentUser ? currentUser.username : 'guest';
   if (currentUser && currentUser.has_avatar) {
-    imgEl.onerror = () => { imgEl.classList.add('hidden'); fallbackEl.classList.remove('hidden'); };
+    imgEl.onerror = () => { imgEl.classList.add('hidden'); boxEl.classList.remove('hidden'); };
     imgEl.src = `api/auth/avatar?v=${avatarVersion}`;
     imgEl.classList.remove('hidden');
-    fallbackEl.classList.add('hidden');
+    boxEl.classList.add('hidden');
   } else {
+    boxEl.innerHTML = identiconSvg(seed);
+    boxEl.classList.remove('hidden');
     imgEl.classList.add('hidden');
     if (imgEl.removeAttribute) imgEl.removeAttribute('src');
-    fallbackEl.classList.remove('hidden');
   }
 }
 
 function renderIdentityUI() {
   if (!currentUser) return;
   const nickname = currentUser.nickname || currentUser.username;
-  const btnName = document.getElementById('header-username-text');
-  if (btnName) btnName.innerText = nickname;
-  const menuNick = document.getElementById('menu-nickname');
-  if (menuNick) menuNick.innerText = nickname;
-  const menuUser = document.getElementById('menu-username');
-  if (menuUser) menuUser.innerText = `@${currentUser.username}`;
-  applyAvatar(document.getElementById('header-avatar-img'), document.getElementById('header-avatar-fallback'));
-  applyAvatar(document.getElementById('menu-avatar-img'), document.getElementById('menu-avatar-fallback'));
-  applyAvatar(document.getElementById('profile-avatar-img'), document.getElementById('profile-avatar-fallback'));
-}
-
-function toggleUserMenu(e) {
-  if (e && e.stopPropagation) e.stopPropagation();
-  const menu = document.getElementById('header-user-menu');
   const btn = document.getElementById('header-user-btn');
-  if (!menu) return;
-  const willOpen = menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !willOpen);
-  if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+  if (btn) {
+    btn.title = `${nickname} (@${currentUser.username})`;
+    btn.setAttribute('aria-label', `设置 · ${nickname}`);
+  }
+  const nick = document.getElementById('settings-nickname');
+  if (nick) nick.innerText = nickname;
+  const uname = document.getElementById('settings-username');
+  if (uname) uname.innerText = `@${currentUser.username}`;
+  applyAvatar(document.getElementById('header-avatar-img'), document.getElementById('header-avatar-identicon'));
+  applyAvatar(document.getElementById('settings-avatar-img'), document.getElementById('settings-avatar-identicon'));
+  applyAvatar(document.getElementById('profile-avatar-img'), document.getElementById('profile-avatar-identicon'));
 }
 
-function closeUserMenu() {
-  const menu = document.getElementById('header-user-menu');
-  const btn = document.getElementById('header-user-btn');
-  if (menu && !menu.classList.contains('hidden')) menu.classList.add('hidden');
-  if (btn) btn.setAttribute('aria-expanded', 'false');
-}
-
-// 点击菜单外部时收起
-document.addEventListener('click', (e) => {
-  const info = document.getElementById('header-user-info');
-  if (info && info.contains && !info.contains(e.target)) closeUserMenu();
-});
-
-// ---- 个人设置弹窗 ----
+// ---- 分级设置弹窗（设置首页 → 用户信息） ----
 
 function formatProfileDetail(detail, fallback) {
   if (!detail) return fallback;
@@ -157,12 +144,15 @@ function setProfileMsg(id, text, ok) {
   el.classList.toggle('text-red-500', !ok);
 }
 
-function openProfileModal() {
-  const modal = document.getElementById('modal-profile');
-  if (!modal || !currentUser) return;
-  closeUserMenu();
-  if (!modal.classList.contains('hidden')) return;
+function showSettingsPage(page) {
+  const root = document.getElementById('settings-page-root');
+  const user = document.getElementById('settings-page-user');
+  const toUser = page === 'user';
+  if (root) root.classList.toggle('hidden', toUser);
+  if (user) user.classList.toggle('hidden', !toUser);
+  if (!toUser || !currentUser) return;
 
+  // 进入「用户信息」页时刷新表单
   renderIdentityUI();
   const nickInput = document.getElementById('profile-nickname');
   if (nickInput) nickInput.value = currentUser.nickname || currentUser.username;
@@ -177,24 +167,28 @@ function openProfileModal() {
   if (fileInput) fileInput.value = '';
   const removeBtn = document.getElementById('btn-remove-avatar');
   if (removeBtn) removeBtn.classList.toggle('hidden', !currentUser.has_avatar);
-
-  modal.classList.remove('hidden');
-  beginDialog(modal);
-  setTimeout(() => {
-    if (!modal.classList.contains('hidden') && nickInput) nickInput.focus();
-  }, 100);
 }
 
-function closeProfileModal() {
-  const modal = document.getElementById('modal-profile');
+function openSettingsModal() {
+  const modal = document.getElementById('modal-settings');
+  if (!modal || !currentUser) return;
+  if (!modal.classList.contains('hidden')) return;
+  renderIdentityUI();
+  showSettingsPage('root');
+  modal.classList.remove('hidden');
+  beginDialog(modal);
+}
+
+function closeSettingsModal() {
+  const modal = document.getElementById('modal-settings');
   if (modal && !modal.classList.contains('hidden')) {
     modal.classList.add('hidden');
     endDialog(modal);
   }
 }
 
-function handleProfileOverlayClick(e) {
-  if (e.target === e.currentTarget) closeProfileModal();
+function handleSettingsOverlayClick(e) {
+  if (e.target === e.currentTarget) closeSettingsModal();
 }
 
 async function uploadAvatar(event) {
@@ -432,7 +426,7 @@ async function handleLoginSubmit(e) {
 
 async function handleLogout() {
   if (isSubmitting) return;
-  closeUserMenu();
+  closeSettingsModal();
   if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
 
   try {
@@ -1395,9 +1389,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const dialog = activeDialog();
     if (dialog?.id === 'modal-login') closeLoginModal();
-    else if (dialog?.id === 'modal-profile') closeProfileModal();
+    else if (dialog?.id === 'modal-settings') closeSettingsModal();
     else if (dialog) closeDetailModal();
-    closeUserMenu();
     closeMobileNav();
   }
 });
@@ -1704,9 +1697,9 @@ async function unloadModelManually() {
   }
 }
 
-// Dialog focus and scroll management shared by login, profile and video details.
+// Dialog focus and scroll management shared by login, settings and video details.
 function activeDialog() {
-  return ['modal-login', 'modal-profile', 'modal-video-detail'].map(id => document.getElementById(id))
+  return ['modal-login', 'modal-settings', 'modal-video-detail'].map(id => document.getElementById(id))
     .find(el => el && !el.classList.contains('hidden'));
 }
 function beginDialog(modal) {

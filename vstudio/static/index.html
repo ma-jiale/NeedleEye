@@ -108,42 +108,12 @@
           登录
         </button>
 
-        <!-- 已登录状态：现代头像 + 账户下拉菜单 -->
+        <!-- 已登录状态：纯点阵头像入口（点击进入设置） -->
         <div id="header-user-info" class="hidden relative">
-          <button id="header-user-btn" type="button" onclick="toggleUserMenu(event)" aria-haspopup="menu" aria-expanded="false" aria-label="账户菜单" class="flex items-center space-x-2 p-1 pr-2.5 rounded-full bg-white/90 border border-gray-200 hover:border-gray-300 hover:shadow-xs transition">
-            <img id="header-avatar-img" alt="" class="hidden w-7 h-7 rounded-full object-cover ring-1 ring-black/5 flex-shrink-0">
-            <span id="header-avatar-fallback" class="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white ring-1 ring-black/5 flex-shrink-0">V</span>
-            <span id="header-username-text" class="text-xs font-medium text-gray-800 max-w-[7rem] truncate">majiale</span>
-            <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-            </svg>
+          <button id="header-user-btn" type="button" onclick="openSettingsModal()" aria-label="设置" title="设置" class="block p-0.5 rounded-[9px] bg-white/90 border border-gray-200 hover:border-gray-300 hover:shadow-xs transition">
+            <img id="header-avatar-img" alt="" class="hidden w-7 h-7 rounded-md object-cover block">
+            <span id="header-avatar-identicon" class="w-7 h-7 rounded-md bg-white overflow-hidden flex items-center justify-center"></span>
           </button>
-
-          <div id="header-user-menu" class="hidden absolute right-0 top-full mt-2 w-60 bg-white rounded-2xl border border-gray-200 shadow-lg overflow-hidden z-40" role="menu">
-            <div class="px-4 py-3 border-b border-gray-100 flex items-center space-x-3">
-              <img id="menu-avatar-img" alt="" class="hidden w-10 h-10 rounded-full object-cover ring-1 ring-black/5 flex-shrink-0">
-              <span id="menu-avatar-fallback" class="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white ring-1 ring-black/5 flex-shrink-0">V</span>
-              <div class="min-w-0">
-                <p id="menu-nickname" class="text-sm font-semibold text-gray-900 truncate">majiale</p>
-                <p id="menu-username" class="text-[11px] text-gray-400 truncate">@majiale</p>
-              </div>
-            </div>
-            <div class="p-1.5">
-              <button type="button" onclick="openProfileModal()" role="menuitem" class="w-full text-left px-3 py-2.5 rounded-xl text-sm text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 transition">
-                <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-                <span>个人设置</span>
-              </button>
-              <button type="button" onclick="handleLogout()" role="menuitem" class="w-full text-left px-3 py-2.5 rounded-xl text-sm text-red-500 hover:bg-red-50 flex items-center space-x-2.5 transition">
-                <svg class="w-4 h-4 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
-                </svg>
-                <span>退出登录</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </header>
@@ -604,77 +574,142 @@
     </div>
   </div>
 
-  <!-- Profile Modal (个人设置：头像 / 昵称 / 修改密码) -->
-  <div id="modal-profile" role="dialog" aria-modal="true" aria-label="个人设置" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="handleProfileOverlayClick(event)">
-    <div class="bg-white rounded-3xl max-w-md w-full card-shadow relative p-7 max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+  <!-- Settings Modal (分级设置：设置首页 → 用户信息；预留通用设置层级) -->
+  <div id="modal-settings" role="dialog" aria-modal="true" aria-label="设置" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="handleSettingsOverlayClick(event)">
+    <div class="bg-white rounded-3xl max-w-md w-full card-shadow relative overflow-hidden max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
 
       <!-- Close Button -->
-      <button onclick="closeProfileModal()" title="关闭" class="absolute top-5 right-5 w-8 h-8 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-400 hover:text-gray-700 transition">
+      <button onclick="closeSettingsModal()" title="关闭" class="absolute top-5 right-5 z-10 w-8 h-8 rounded-full bg-black/5 hover:bg-black/10 flex items-center justify-center text-gray-400 hover:text-gray-700 transition">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
         </svg>
       </button>
 
-      <h2 class="text-lg font-bold text-gray-950 tracking-tight mb-5">个人设置</h2>
+      <!-- 一级页面：设置首页 -->
+      <div id="settings-page-root" class="p-6">
+        <h2 class="text-lg font-bold text-gray-950 tracking-tight mb-4 px-1">设置</h2>
 
-      <!-- 1. 头像 -->
-      <section class="flex items-center space-x-4">
-        <img id="profile-avatar-img" alt="" class="hidden w-16 h-16 rounded-full object-cover ring-1 ring-black/5 flex-shrink-0">
-        <span id="profile-avatar-fallback" class="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold text-white ring-1 ring-black/5 flex-shrink-0">V</span>
-        <div class="space-y-1.5 min-w-0">
-          <div class="flex items-center space-x-2">
-            <button type="button" onclick="document.getElementById('profile-avatar-input').click()" class="px-3.5 py-1.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition">
-              上传头像
-            </button>
-            <button type="button" id="btn-remove-avatar" onclick="removeAvatar()" class="hidden px-3.5 py-1.5 rounded-full border border-gray-200 text-xs font-medium text-gray-500 hover:text-red-500 hover:border-red-200 transition">
-              移除
+        <!-- 当前账户概览 -->
+        <div class="flex items-center space-x-3 px-1 pb-4">
+          <img id="settings-avatar-img" alt="" class="hidden w-12 h-12 rounded-xl object-cover flex-shrink-0">
+          <span id="settings-avatar-identicon" class="w-12 h-12 rounded-xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0"></span>
+          <div class="min-w-0">
+            <p id="settings-nickname" class="text-sm font-semibold text-gray-900 truncate">majiale</p>
+            <p id="settings-username" class="text-[11px] text-gray-400 truncate">@majiale</p>
+          </div>
+        </div>
+
+        <!-- 分级导航 -->
+        <nav class="space-y-1.5">
+          <button type="button" onclick="showSettingsPage('user')" class="w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border border-gray-100 hover:border-gray-200 hover:bg-gray-50 transition group">
+            <span class="flex items-center space-x-3 min-w-0">
+              <svg class="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+              </svg>
+              <span class="text-left min-w-0">
+                <span class="block text-sm font-medium text-gray-900">用户信息</span>
+                <span class="block text-[11px] text-gray-400">头像、昵称与登录密码</span>
+              </span>
+            </span>
+            <svg class="w-4 h-4 text-gray-300 group-hover:text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+            </svg>
+          </button>
+
+          <!-- 预留层级：未来的其他设置 -->
+          <button type="button" disabled class="w-full flex items-center justify-between px-3.5 py-3 rounded-2xl border border-gray-100 opacity-60 cursor-not-allowed">
+            <span class="flex items-center space-x-3 min-w-0">
+              <svg class="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+              </svg>
+              <span class="text-left">
+                <span class="block text-sm font-medium text-gray-900">通用设置</span>
+                <span class="block text-[11px] text-gray-400">更多选项筹备中</span>
+              </span>
+            </span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 font-medium flex-shrink-0">即将开放</span>
+          </button>
+        </nav>
+
+        <hr class="border-gray-100 my-4">
+        <button type="button" onclick="handleLogout()" class="w-full px-3.5 py-2.5 rounded-2xl text-sm font-medium text-red-500 hover:bg-red-50 transition text-left">
+          退出登录
+        </button>
+      </div>
+
+      <!-- 二级页面：用户信息（头像 / 昵称 / 修改密码） -->
+      <div id="settings-page-user" class="hidden p-6">
+        <div class="flex items-center space-x-2 mb-5 pr-10">
+          <button type="button" onclick="showSettingsPage('root')" title="返回" aria-label="返回设置" class="w-7 h-7 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500 hover:text-gray-800 transition flex-shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+            </svg>
+          </button>
+          <div class="min-w-0">
+            <h2 class="text-lg font-bold text-gray-950 tracking-tight leading-tight">用户信息</h2>
+            <p class="text-[11px] text-gray-400 -mt-0.5">头像、昵称与登录密码</p>
+          </div>
+        </div>
+
+        <!-- 1. 头像 -->
+        <section class="flex items-center space-x-4">
+          <img id="profile-avatar-img" alt="" class="hidden w-16 h-16 rounded-2xl object-cover flex-shrink-0">
+          <span id="profile-avatar-identicon" class="w-16 h-16 rounded-2xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0"></span>
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex items-center space-x-2">
+              <button type="button" onclick="document.getElementById('profile-avatar-input').click()" class="px-3.5 py-1.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition">
+                上传头像
+              </button>
+              <button type="button" id="btn-remove-avatar" onclick="removeAvatar()" class="hidden px-3.5 py-1.5 rounded-full border border-gray-200 text-xs font-medium text-gray-500 hover:text-red-500 hover:border-red-200 transition">
+                移除
+              </button>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-relaxed">支持 PNG / JPEG / WebP，不超过 5MB，自动裁剪为方形</p>
+            <p id="profile-avatar-msg" class="hidden text-[11px] font-medium"></p>
+          </div>
+          <input type="file" id="profile-avatar-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="uploadAvatar(event)">
+        </section>
+
+        <hr class="border-gray-100 my-5">
+
+        <!-- 2. 昵称 -->
+        <section>
+          <label for="profile-nickname" class="block text-xs font-semibold text-gray-700 mb-1.5">昵称</label>
+          <div class="flex space-x-2">
+            <input type="text" id="profile-nickname" maxlength="30" placeholder="输入昵称" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+            <button type="button" id="btn-save-nickname" onclick="saveNickname()" class="px-4 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition disabled:opacity-50 flex-shrink-0">
+              保存
             </button>
           </div>
-          <p class="text-[11px] text-gray-400 leading-relaxed">支持 PNG / JPEG / WebP，不超过 5MB，自动裁剪为方形</p>
-          <p id="profile-avatar-msg" class="hidden text-[11px] font-medium"></p>
-        </div>
-        <input type="file" id="profile-avatar-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="uploadAvatar(event)">
-      </section>
+          <p id="profile-nickname-msg" class="hidden text-[11px] font-medium mt-1.5"></p>
+        </section>
 
-      <hr class="border-gray-100 my-5">
+        <hr class="border-gray-100 my-5">
 
-      <!-- 2. 昵称 -->
-      <section>
-        <label for="profile-nickname" class="block text-xs font-semibold text-gray-700 mb-1.5">昵称</label>
-        <div class="flex space-x-2">
-          <input type="text" id="profile-nickname" maxlength="30" placeholder="输入昵称" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
-          <button type="button" id="btn-save-nickname" onclick="saveNickname()" class="px-4 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition disabled:opacity-50 flex-shrink-0">
-            保存
-          </button>
-        </div>
-        <p id="profile-nickname-msg" class="hidden text-[11px] font-medium mt-1.5"></p>
-      </section>
-
-      <hr class="border-gray-100 my-5">
-
-      <!-- 3. 修改密码 -->
-      <section class="space-y-3">
-        <label class="block text-xs font-semibold text-gray-700">修改密码</label>
-        <div>
-          <input type="password" id="profile-old-password" autocomplete="current-password" placeholder="当前密码" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <input type="password" id="profile-new-password" autocomplete="new-password" placeholder="新密码（至少 6 位）" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
-          <input type="password" id="profile-confirm-password" autocomplete="new-password" placeholder="确认新密码" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
-        </div>
-        <div class="flex items-center justify-between space-x-3">
-          <p id="profile-password-msg" class="hidden text-[11px] font-medium min-w-0"></p>
-          <button type="button" id="btn-change-password" onclick="changePassword()" class="px-4 py-2 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition disabled:opacity-50 flex-shrink-0">
-            修改密码
-          </button>
-        </div>
-        <p class="text-[11px] text-gray-400">修改后其他设备将自动退出登录</p>
-      </section>
+        <!-- 3. 修改密码 -->
+        <section class="space-y-3">
+          <label class="block text-xs font-semibold text-gray-700">修改密码</label>
+          <div>
+            <input type="password" id="profile-old-password" autocomplete="current-password" placeholder="当前密码" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <input type="password" id="profile-new-password" autocomplete="new-password" placeholder="新密码（至少 6 位）" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+            <input type="password" id="profile-confirm-password" autocomplete="new-password" placeholder="确认新密码" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:border-black transition">
+          </div>
+          <div class="flex items-center justify-between space-x-3">
+            <p id="profile-password-msg" class="hidden text-[11px] font-medium min-w-0"></p>
+            <button type="button" id="btn-change-password" onclick="changePassword()" class="px-4 py-2 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition disabled:opacity-50 flex-shrink-0">
+              修改密码
+            </button>
+          </div>
+          <p class="text-[11px] text-gray-400">修改后其他设备将自动退出登录</p>
+        </section>
+      </div>
 
     </div>
   </div>
 
-  <script src="static/app.js?v=profile1"></script>
+  <script src="static/app.js?v=profile2"></script>
 
   <!-- Toast Stack (轻量通知，右下角自动消失) -->
   <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>
