@@ -110,9 +110,9 @@
 
         <!-- 已登录状态：纯点阵头像入口（点击进入设置） -->
         <div id="header-user-info" class="hidden relative">
-          <button id="header-user-btn" type="button" onclick="openSettingsModal()" aria-label="设置" title="设置" class="block p-0.5 rounded-[9px] bg-white/90 border border-gray-200 hover:border-gray-300 hover:shadow-xs transition">
-            <img id="header-avatar-img" alt="" class="hidden w-7 h-7 rounded-md object-cover block">
-            <span id="header-avatar-identicon" class="w-7 h-7 rounded-md bg-white overflow-hidden flex items-center justify-center"></span>
+          <button id="header-user-btn" type="button" onclick="openSettingsModal()" aria-label="设置" title="设置" class="block p-0.5 rounded-full bg-white/90 border border-gray-200 hover:border-gray-300 hover:shadow-xs transition">
+            <img id="header-avatar-img" alt="" class="hidden w-7 h-7 rounded-full object-cover block">
+            <span id="header-avatar-identicon" class="w-7 h-7 rounded-full bg-white overflow-hidden flex items-center justify-center p-[3px]"></span>
           </button>
         </div>
       </div>
@@ -591,8 +591,8 @@
 
         <!-- 当前账户概览 -->
         <div class="flex items-center space-x-3 px-1 pb-4">
-          <img id="settings-avatar-img" alt="" class="hidden w-12 h-12 rounded-xl object-cover flex-shrink-0">
-          <span id="settings-avatar-identicon" class="w-12 h-12 rounded-xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0"></span>
+          <img id="settings-avatar-img" alt="" class="hidden w-12 h-12 rounded-full object-cover flex-shrink-0">
+          <span id="settings-avatar-identicon" class="w-12 h-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0 p-1.5"></span>
           <div class="min-w-0">
             <p id="settings-nickname" class="text-sm font-semibold text-gray-900 truncate">majiale</p>
             <p id="settings-username" class="text-[11px] text-gray-400 truncate">@majiale</p>
@@ -653,8 +653,8 @@
 
         <!-- 1. 头像 -->
         <section class="flex items-center space-x-4">
-          <img id="profile-avatar-img" alt="" class="hidden w-16 h-16 rounded-2xl object-cover flex-shrink-0">
-          <span id="profile-avatar-identicon" class="w-16 h-16 rounded-2xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0"></span>
+          <img id="profile-avatar-img" alt="" class="hidden w-16 h-16 rounded-full object-cover flex-shrink-0">
+          <span id="profile-avatar-identicon" class="w-16 h-16 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center flex-shrink-0 p-2"></span>
           <div class="space-y-1.5 min-w-0">
             <div class="flex items-center space-x-2">
               <button type="button" onclick="document.getElementById('profile-avatar-input').click()" class="px-3.5 py-1.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs font-semibold transition">
