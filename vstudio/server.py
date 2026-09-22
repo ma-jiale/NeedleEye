@@ -13,6 +13,7 @@ from vstudio.config import settings
 from vstudio.auth import auth_manager, User
 from vstudio.engine_manager import EngineManager, EngineState
 from vstudio.task_queue import TaskCreateReq, TaskQueue, TaskStatus, VideoTask
+from vstudio.media import MAX_UPLOAD_BYTES, save_image, image_path
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 OUTPUTS_DIR = Path(settings.outputs_dir)
@@ -180,13 +181,40 @@ async def unload_engine(current_user: User = Depends(get_current_user)):
 
 # Task API Routes
 
+@app.post('/api/images')
+async def upload_image(request: Request, current_user: User = Depends(get_current_user)):
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail='图片不能超过 15MB')
+        content.extend(chunk)
+    try:
+        return await asyncio.to_thread(save_image, current_user.username, bytes(content))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@app.get('/api/images/{image_id}')
+async def get_image(image_id: str, current_user: User = Depends(get_current_user)):
+    try:
+        path = image_path(current_user.username, image_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail='图片不存在')
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail='图片不存在')
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store, private'})
+
 @app.post("/api/tasks", response_model=VideoTask)
 async def create_task(req: TaskCreateReq, current_user: User = Depends(get_current_user)):
     if not req.prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    for image_id in (req.first_frame_id, req.last_frame_id):
+        if image_id and not image_path(current_user.username, image_id).is_file():
+            raise HTTPException(status_code=404, detail='图片不存在或不属于当前账号，请重新上传')
 
     task = VideoTask(
         owner_id=current_user.username,
+        first_frame_id=req.first_frame_id,
+        last_frame_id=req.last_frame_id,
         prompt=req.prompt.strip(),
         short_edge=req.short_edge,
         aspect_ratio=req.aspect_ratio,

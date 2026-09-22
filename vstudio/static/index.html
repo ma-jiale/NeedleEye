@@ -152,6 +152,7 @@
               </button>
             </div>
 
+            <p id="media-upload-status" role="status" class="hidden text-xs text-gray-500 mt-2"></p>
             <!-- Hidden File Pickers -->
             <input type="file" id="file-first-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="onImageSelected(event, 'first')">
             <input type="file" id="file-last-input" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="onImageSelected(event, 'last')">
@@ -161,7 +162,7 @@
               
               <!-- First Frame Thumbnail -->
               <div id="thumb-first-box" class="relative group w-24 h-16 rounded-xl border border-gray-200 bg-black overflow-hidden flex-shrink-0">
-                <img id="thumb-first-img" src="" alt="首帧" class="w-full h-full object-cover">
+                <button type="button" onclick="triggerPickImage('first')" title="更换首帧" aria-label="更换首帧" class="w-full h-full"><img id="thumb-first-img" src="" alt="首帧" class="w-full h-full object-contain"></button>
                 <span class="absolute top-1 left-1 px-1.5 py-0.2 bg-black/70 text-white text-[9px] font-medium rounded">首帧</span>
                 <button type="button" onclick="removeImage('first')" title="移除首帧" class="absolute top-1 right-1 w-4 h-4 bg-black/60 hover:bg-red-600 text-white rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition">✕</button>
               </div>
@@ -178,13 +179,14 @@
 
               <!-- Last Frame Thumbnail -->
               <div id="thumb-last-box" class="hidden relative group w-24 h-16 rounded-xl border border-gray-200 bg-black overflow-hidden flex-shrink-0">
-                <img id="thumb-last-img" src="" alt="尾帧" class="w-full h-full object-cover">
+                <button type="button" onclick="triggerPickImage('last')" title="更换尾帧" aria-label="更换尾帧" class="w-full h-full"><img id="thumb-last-img" src="" alt="尾帧" class="w-full h-full object-contain"></button>
                 <span class="absolute top-1 left-1 px-1.5 py-0.2 bg-black/70 text-white text-[9px] font-medium rounded">尾帧</span>
                 <button type="button" onclick="removeImage('last')" title="移除尾帧" class="absolute top-1 right-1 w-4 h-4 bg-black/60 hover:bg-red-600 text-white rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition">✕</button>
               </div>
 
             </div>
 
+            <p id="media-fit-hint" class="hidden text-[11px] text-gray-400 mt-2">图片将按所选画幅适配；画幅不一致时可能裁切。</p>
             <!-- Inline Alert for Invalid State (如移除了首帧却留有尾帧) -->
             <div id="media-error-msg" class="hidden mt-2 text-xs text-amber-600 flex items-center space-x-1">
               <span>⚠️ 请补充首帧图片或移除尾帧</span>
@@ -574,7 +576,7 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=loadfx1"></script>
+  <script src="static/app.js?v=keyframes1"></script>
 
   <!-- Toast Stack (轻量通知，右下角自动消失) -->
   <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>

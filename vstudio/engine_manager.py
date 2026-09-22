@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 from vstudio.config import WORKSPACE_ROOT, settings
 from vstudio.task_queue import TaskQueue, TaskStatus, VideoTask
 from vstudio.resident_runtime import ResidentRuntime
+from vstudio.media import h3_request
 
 logger = logging.getLogger("vstudio.engine")
 
@@ -229,15 +230,17 @@ class EngineManager:
         self.queue.update(task)
 
         # Prepare config JSON
-        task_config = {
-            "task": "t2va",
-            "conditions": [],
-            "target": {
-                "short_edge": task.short_edge,
-                "aspect_ratio": task.aspect_ratio,
-                "duration_seconds": task.duration_seconds
-            }
-        }
+        try:
+            task_config = h3_request(task)
+        except ValueError as exc:
+            task.status = TaskStatus.FAILED
+            task.error_message = str(exc)
+            task.completed_at = time.time()
+            self.queue.update(task)
+            self.current_task_id = None
+            self._is_busy = False
+            self.state = EngineState.IDLE
+            return
         config_file = task_dir / "config.json"
         with open(config_file, "w", encoding="utf-8") as f:
             json.dump(task_config, f, indent=2)

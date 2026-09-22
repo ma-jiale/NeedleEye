@@ -9,6 +9,10 @@ let currentLockedTaskId = null;
 let allTasksCache = [];
 let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
+let firstFrameId = null;
+let lastFrameId = null;
+let firstFrameFile = null;
+let lastFrameFile = null;
 let isSubmitting = false;
 
 // 引擎状态缓存（用于区分「模型加载中」与「正在生成」）
@@ -166,6 +170,7 @@ async function handleLoginSubmit(e) {
 }
 
 async function handleLogout() {
+  if (isSubmitting) return;
   if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
 
   try {
@@ -176,6 +181,10 @@ async function handleLogout() {
   updateAuthUI();
   allTasksCache = [];
   currentLockedTaskId = null;
+
+  removeImage('last');
+  removeImage('first');
+  showMediaMessage('');
 
   // 清空页面中的私人任务卡与列表
   dismissTaskCard();
@@ -239,53 +248,87 @@ function switchNav(target) {
 // ==================== 3. 素材自驱动插槽交互 ====================
 
 function triggerPickImage(type) {
+  if (isSubmitting) return;
   const input = document.getElementById(`file-${type}-input`);
   if (input) input.click();
 }
 
 function onImageSelected(event, type) {
+  if (isSubmitting) return;
   const file = event.target.files[0];
   if (!file) return;
-
-  if (file.size > 15 * 1024 * 1024) {
-    alert('图片大小超出 15MB 限制，请上传压缩后的图片。');
+  if (file.size > 15 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    showMediaMessage('请选择 15MB 以内的 PNG、JPEG 或 WebP 图片');
+    event.target.value = '';
     return;
   }
+  const url = URL.createObjectURL(file);
+  if (type === 'first') {
+    if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
+    firstFrameDataUrl = url;
+    firstFrameFile = file;
+    firstFrameId = null;
+  } else {
+    if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
+    lastFrameDataUrl = url;
+    lastFrameFile = file;
+    lastFrameId = null;
+  }
+  showMediaMessage('');
+  renderFramePreviews();
+}
 
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const dataUrl = e.target.result;
-    if (type === 'first') {
-      firstFrameDataUrl = dataUrl;
-      document.getElementById('thumb-first-img').src = dataUrl;
-      document.getElementById('thumb-first-box').classList.remove('hidden');
-      document.getElementById('btn-add-initial-image').classList.add('hidden');
-      document.getElementById('thumbnails-strip').classList.remove('hidden');
-      document.getElementById('input-prompt').placeholder = '描述希望画面如何运动、镜头如何变化。';
-    } else {
-      lastFrameDataUrl = dataUrl;
-      document.getElementById('thumb-last-img').src = dataUrl;
-      document.getElementById('thumb-last-box').classList.remove('hidden');
-      document.getElementById('slot-add-last').classList.add('hidden');
-    }
-    validateMediaState();
-  };
-  reader.readAsDataURL(file);
+function showMediaMessage(message) {
+  const el = document.getElementById('media-upload-status');
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function renderFramePreviews() {
+  document.getElementById('media-fit-hint').classList.toggle('hidden', !firstFrameDataUrl && !lastFrameDataUrl);
+  for (const [type, url] of [['first', firstFrameDataUrl], ['last', lastFrameDataUrl]]) {
+    document.getElementById(`thumb-${type}-img`).src = url || '';
+    document.getElementById(`thumb-${type}-box`).classList.toggle('hidden', !url);
+  }
+  document.getElementById('slot-add-last').classList.toggle('hidden', !!lastFrameDataUrl || !firstFrameDataUrl);
+  validateMediaState();
+}
+
+async function uploadFrame(file) {
+  const response = await fetch('api/images', {
+    method: 'POST', headers: {'Content-Type': file.type}, body: file
+  });
+  if (response.status === 401) {
+    currentUser = null;
+    updateAuthUI();
+    openLoginModal();
+    throw new Error('请登录后重新提交，图片仍保留在输入框中');
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || '图片上传失败');
+  return result.image_id;
 }
 
 function removeImage(type) {
+  if (isSubmitting) return;
   if (type === 'first') {
+    if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
     firstFrameDataUrl = null;
+    firstFrameFile = null;
+    firstFrameId = null;
     document.getElementById('file-first-input').value = '';
     document.getElementById('thumb-first-box').classList.add('hidden');
   } else {
+    if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
     lastFrameDataUrl = null;
+    lastFrameFile = null;
+    lastFrameId = null;
     document.getElementById('file-last-input').value = '';
     document.getElementById('thumb-last-box').classList.add('hidden');
     document.getElementById('slot-add-last').classList.remove('hidden');
   }
 
-  validateMediaState();
+  renderFramePreviews();
 }
 
 function validateMediaState() {
@@ -296,6 +339,7 @@ function validateMediaState() {
 
   // 若移除了首帧，但仍留有尾帧 -> 异常阻断态
   if (!firstFrameDataUrl && lastFrameDataUrl) {
+    initialBtn.classList.remove('hidden');
     errorMsg.classList.remove('hidden');
     submitBtn.disabled = true;
     return false;
@@ -313,7 +357,8 @@ function validateMediaState() {
     strip.classList.remove('hidden');
   }
 
-  submitBtn.disabled = false;
+  submitBtn.disabled = isSubmitting;
+  if (firstFrameDataUrl) document.getElementById('input-prompt').placeholder = '描述希望画面如何运动、镜头如何变化。';
   return true;
 }
 
@@ -372,6 +417,19 @@ async function submitCreation() {
   };
 
   try {
+    const owner = currentUser.username;
+    if (firstFrameFile && !firstFrameId) {
+      showMediaMessage('正在上传首帧…');
+      firstFrameId = await uploadFrame(firstFrameFile);
+    }
+    if (lastFrameFile && !lastFrameId) {
+      showMediaMessage('正在上传尾帧…');
+      lastFrameId = await uploadFrame(lastFrameFile);
+    }
+    if (!currentUser || currentUser.username !== owner) throw new Error('账号已改变，请重新选择图片');
+    payload.first_frame_id = firstFrameId;
+    payload.last_frame_id = lastFrameId;
+    showMediaMessage('');
     const res = await fetch('api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -404,10 +462,10 @@ async function submitCreation() {
     maybeShowNotifyOptin();
 
   } catch (err) {
-    alert(`网络连接异常: ${err}`);
+    showMediaMessage(err.message || '提交失败，请稍后重试');
   } finally {
     isSubmitting = false;
-    btn.disabled = false;
+    validateMediaState();
   }
 }
 
@@ -447,7 +505,7 @@ async function retryCurrentTask() {
   const task = allTasksCache.find(t => t.task_id === currentLockedTaskId);
   if (!task) return;
 
-  document.getElementById('input-prompt').value = task.prompt;
+  recreateFromTask(task.task_id);
   submitCreation();
 }
 
@@ -468,7 +526,16 @@ function recreateFromTask(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
   if (!task) return;
 
+  if (isSubmitting) return;
   switchNav('create');
+  firstFrameFile = lastFrameFile = null;
+  if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
+  if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
+  firstFrameId = task.first_frame_id || null;
+  lastFrameId = task.last_frame_id || null;
+  firstFrameDataUrl = firstFrameId ? `api/images/${firstFrameId}` : null;
+  lastFrameDataUrl = lastFrameId ? `api/images/${lastFrameId}` : null;
+  renderFramePreviews();
   document.getElementById('input-prompt').value = task.prompt;
   document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
   const durSelect = document.getElementById('param-duration');
