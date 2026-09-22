@@ -3,7 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional
-from fastapi import FastAPI, HTTPException, Request, Response, Depends
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,7 +13,7 @@ from vstudio.config import settings
 from vstudio.auth import auth_manager, User
 from vstudio.engine_manager import EngineManager, EngineState
 from vstudio.task_queue import TaskCreateReq, TaskQueue, TaskStatus, VideoTask
-from vstudio.media import MAX_UPLOAD_BYTES, save_image, image_path
+from vstudio.media import MAX_UPLOAD_BYTES, save_image, image_path, avatar_path, save_avatar
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 OUTPUTS_DIR = Path(settings.outputs_dir)
@@ -82,6 +82,19 @@ async def get_current_user(request: Request) -> User:
 
 # Auth API Routes
 
+def _user_payload(user: User) -> dict:
+    try:
+        has_avatar = avatar_path(user.id).is_file()
+    except ValueError:
+        has_avatar = False
+    return {
+        "id": user.id,
+        "username": user.username,
+        "nickname": user.nickname or user.username,
+        "is_admin": user.is_admin,
+        "has_avatar": has_avatar,
+    }
+
 class LoginReq(BaseModel):
     username: str
     password: str
@@ -104,23 +117,13 @@ async def login(req: LoginReq, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return {
         "message": "登录成功",
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "is_admin": user.is_admin
-        }
+        "user": _user_payload(user)
     }
 
 @app.get("/api/auth/me")
 async def get_me(response: Response, current_user: User = Depends(get_current_user)):
     response.headers["Cache-Control"] = "no-store"
-    return {
-        "user": {
-            "id": current_user.id,
-            "username": current_user.username,
-            "is_admin": current_user.is_admin
-        }
-    }
+    return {"user": _user_payload(current_user)}
 
 @app.post("/api/auth/logout")
 async def logout(request: Request, response: Response):
@@ -130,6 +133,71 @@ async def logout(request: Request, response: Response):
     response.delete_cookie(key="vstudio_session", path="/")
     response.headers["Cache-Control"] = "no-store"
     return {"message": "已退出登录"}
+
+# Profile Settings Routes (nickname / password / avatar)
+
+class NicknameReq(BaseModel):
+    nickname: str
+
+@app.post("/api/auth/nickname")
+async def update_nickname(req: NicknameReq, current_user: User = Depends(get_current_user)):
+    nickname = req.nickname.strip()
+    if not nickname:
+        raise HTTPException(status_code=400, detail="昵称不能为空")
+    if len(nickname) > 30:
+        raise HTTPException(status_code=400, detail="昵称不能超过 30 个字符")
+    user = auth_manager.update_nickname(current_user.id, nickname)
+    if not user:
+        raise HTTPException(status_code=400, detail="昵称更新失败，请重试")
+    return {"message": "昵称已更新", "user": _user_payload(user)}
+
+class PasswordChangeReq(BaseModel):
+    old_password: str
+    new_password: str
+
+@app.post("/api/auth/password")
+async def change_password(req: PasswordChangeReq, request: Request,
+                          current_user: User = Depends(get_current_user)):
+    if len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="新密码至少 6 位")
+    if req.new_password == req.old_password:
+        raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
+    token = request.cookies.get("vstudio_session")
+    ok = auth_manager.change_password(current_user.id, req.old_password,
+                                      req.new_password, keep_token=token)
+    if not ok:
+        raise HTTPException(status_code=400, detail="当前密码不正确")
+    return {"message": "密码已修改，其他设备已自动退出登录"}
+
+@app.post("/api/auth/avatar")
+async def upload_avatar(avatar: UploadFile = File(...),
+                        current_user: User = Depends(get_current_user)):
+    content = await avatar.read()
+    try:
+        meta = await asyncio.to_thread(save_avatar, current_user.id, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"message": "头像已更新", "avatar": meta, "user": _user_payload(current_user)}
+
+@app.delete("/api/auth/avatar")
+async def remove_avatar(current_user: User = Depends(get_current_user)):
+    try:
+        path = avatar_path(current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if path.is_file():
+        await asyncio.to_thread(path.unlink)
+    return {"message": "头像已移除", "user": _user_payload(current_user)}
+
+@app.get("/api/auth/avatar")
+async def get_avatar(current_user: User = Depends(get_current_user)):
+    try:
+        path = avatar_path(current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="尚未上传头像")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 # System Status Routes
 

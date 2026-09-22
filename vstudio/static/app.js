@@ -53,15 +53,269 @@ async function checkAuth(isInitial = false) {
 function updateAuthUI() {
   const loginBtn = document.getElementById('header-btn-login');
   const userInfo = document.getElementById('header-user-info');
-  const usernameText = document.getElementById('header-username-text');
 
   if (currentUser) {
     if (loginBtn) loginBtn.classList.add('hidden');
     if (userInfo) userInfo.classList.remove('hidden');
-    if (usernameText) usernameText.innerText = currentUser.username;
+    renderIdentityUI();
   } else {
     if (loginBtn) loginBtn.classList.remove('hidden');
     if (userInfo) userInfo.classList.add('hidden');
+    closeUserMenu();
+  }
+}
+
+// ==================== 账户头像、下拉菜单与个人设置 ====================
+
+// 未上传头像时按用户名生成稳定的渐变首字头像
+const AVATAR_GRADIENTS = [
+  ['#6366f1', '#38bdf8'],
+  ['#10b981', '#2dd4bf'],
+  ['#f43f5e', '#fb923c'],
+  ['#8b5cf6', '#e879f9'],
+  ['#f59e0b', '#fde047'],
+  ['#2563eb', '#818cf8'],
+];
+let avatarVersion = Date.now();
+
+function avatarGradient(seed) {
+  let hash = 0;
+  for (const ch of String(seed || '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length];
+}
+
+function applyAvatar(imgEl, fallbackEl) {
+  if (!imgEl || !fallbackEl) return;
+  const name = currentUser ? (currentUser.nickname || currentUser.username || '') : '';
+  const [from, to] = avatarGradient(currentUser ? currentUser.username : 'guest');
+  fallbackEl.style.background = `linear-gradient(135deg, ${from}, ${to})`;
+  fallbackEl.innerText = ((name.trim()[0] || 'U')).toUpperCase();
+  if (currentUser && currentUser.has_avatar) {
+    imgEl.onerror = () => { imgEl.classList.add('hidden'); fallbackEl.classList.remove('hidden'); };
+    imgEl.src = `api/auth/avatar?v=${avatarVersion}`;
+    imgEl.classList.remove('hidden');
+    fallbackEl.classList.add('hidden');
+  } else {
+    imgEl.classList.add('hidden');
+    if (imgEl.removeAttribute) imgEl.removeAttribute('src');
+    fallbackEl.classList.remove('hidden');
+  }
+}
+
+function renderIdentityUI() {
+  if (!currentUser) return;
+  const nickname = currentUser.nickname || currentUser.username;
+  const btnName = document.getElementById('header-username-text');
+  if (btnName) btnName.innerText = nickname;
+  const menuNick = document.getElementById('menu-nickname');
+  if (menuNick) menuNick.innerText = nickname;
+  const menuUser = document.getElementById('menu-username');
+  if (menuUser) menuUser.innerText = `@${currentUser.username}`;
+  applyAvatar(document.getElementById('header-avatar-img'), document.getElementById('header-avatar-fallback'));
+  applyAvatar(document.getElementById('menu-avatar-img'), document.getElementById('menu-avatar-fallback'));
+  applyAvatar(document.getElementById('profile-avatar-img'), document.getElementById('profile-avatar-fallback'));
+}
+
+function toggleUserMenu(e) {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const menu = document.getElementById('header-user-menu');
+  const btn = document.getElementById('header-user-btn');
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !willOpen);
+  if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+}
+
+function closeUserMenu() {
+  const menu = document.getElementById('header-user-menu');
+  const btn = document.getElementById('header-user-btn');
+  if (menu && !menu.classList.contains('hidden')) menu.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+// 点击菜单外部时收起
+document.addEventListener('click', (e) => {
+  const info = document.getElementById('header-user-info');
+  if (info && info.contains && !info.contains(e.target)) closeUserMenu();
+});
+
+// ---- 个人设置弹窗 ----
+
+function formatProfileDetail(detail, fallback) {
+  if (!detail) return fallback;
+  if (Array.isArray(detail)) return detail.map(d => d.msg || JSON.stringify(d)).join('；');
+  return String(detail);
+}
+
+function setProfileMsg(id, text, ok) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!text) { el.classList.add('hidden'); el.innerText = ''; return; }
+  el.innerText = text;
+  el.classList.remove('hidden');
+  el.classList.toggle('text-emerald-600', !!ok);
+  el.classList.toggle('text-red-500', !ok);
+}
+
+function openProfileModal() {
+  const modal = document.getElementById('modal-profile');
+  if (!modal || !currentUser) return;
+  closeUserMenu();
+  if (!modal.classList.contains('hidden')) return;
+
+  renderIdentityUI();
+  const nickInput = document.getElementById('profile-nickname');
+  if (nickInput) nickInput.value = currentUser.nickname || currentUser.username;
+  setProfileMsg('profile-nickname-msg', '');
+  setProfileMsg('profile-password-msg', '');
+  setProfileMsg('profile-avatar-msg', '');
+  for (const id of ['profile-old-password', 'profile-new-password', 'profile-confirm-password']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  const fileInput = document.getElementById('profile-avatar-input');
+  if (fileInput) fileInput.value = '';
+  const removeBtn = document.getElementById('btn-remove-avatar');
+  if (removeBtn) removeBtn.classList.toggle('hidden', !currentUser.has_avatar);
+
+  modal.classList.remove('hidden');
+  beginDialog(modal);
+  setTimeout(() => {
+    if (!modal.classList.contains('hidden') && nickInput) nickInput.focus();
+  }, 100);
+}
+
+function closeProfileModal() {
+  const modal = document.getElementById('modal-profile');
+  if (modal && !modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
+}
+
+function handleProfileOverlayClick(e) {
+  if (e.target === e.currentTarget) closeProfileModal();
+}
+
+async function uploadAvatar(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  setProfileMsg('profile-avatar-msg', '');
+  if (file.size > 5 * 1024 * 1024) {
+    setProfileMsg('profile-avatar-msg', '头像不能超过 5MB', false);
+    input.value = '';
+    return;
+  }
+  const form = new FormData();
+  form.append('avatar', file);
+  try {
+    const res = await fetch('api/auth/avatar', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-avatar-msg', formatProfileDetail(data.detail, '上传失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, has_avatar: true };
+    avatarVersion = Date.now();
+    renderIdentityUI();
+    const removeBtn = document.getElementById('btn-remove-avatar');
+    if (removeBtn) removeBtn.classList.remove('hidden');
+    setProfileMsg('profile-avatar-msg', '头像已更新', true);
+    showToast('头像已更新', '你的新头像已生效');
+  } catch (err) {
+    setProfileMsg('profile-avatar-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    input.value = '';
+  }
+}
+
+async function removeAvatar() {
+  if (!currentUser || !currentUser.has_avatar) return;
+  setProfileMsg('profile-avatar-msg', '');
+  try {
+    const res = await fetch('api/auth/avatar', { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-avatar-msg', formatProfileDetail(data.detail, '移除失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, has_avatar: false };
+    avatarVersion = Date.now();
+    renderIdentityUI();
+    const removeBtn = document.getElementById('btn-remove-avatar');
+    if (removeBtn) removeBtn.classList.add('hidden');
+    setProfileMsg('profile-avatar-msg', '已恢复默认头像', true);
+    showToast('头像已移除', '已恢复为默认字母头像');
+  } catch (err) {
+    setProfileMsg('profile-avatar-msg', '暂时无法连接服务器，请稍后重试', false);
+  }
+}
+
+async function saveNickname() {
+  const input = document.getElementById('profile-nickname');
+  const btn = document.getElementById('btn-save-nickname');
+  if (!input || !currentUser) return;
+  const nickname = input.value.trim();
+  if (!nickname) {
+    setProfileMsg('profile-nickname-msg', '昵称不能为空', false);
+    input.focus();
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('api/auth/nickname', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-nickname-msg', formatProfileDetail(data.detail, '昵称更新失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, nickname };
+    renderIdentityUI();
+    setProfileMsg('profile-nickname-msg', '昵称已更新', true);
+    showToast('昵称已更新', `当前昵称：${currentUser.nickname}`);
+  } catch (err) {
+    setProfileMsg('profile-nickname-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function changePassword() {
+  const oldInput = document.getElementById('profile-old-password');
+  const newInput = document.getElementById('profile-new-password');
+  const confirmInput = document.getElementById('profile-confirm-password');
+  const btn = document.getElementById('btn-change-password');
+  if (!oldInput || !newInput || !confirmInput) return;
+
+  const oldPw = oldInput.value, newPw = newInput.value, confirmPw = confirmInput.value;
+  if (!oldPw) { setProfileMsg('profile-password-msg', '请输入当前密码', false); oldInput.focus(); return; }
+  if (newPw.length < 6) { setProfileMsg('profile-password-msg', '新密码至少 6 位', false); newInput.focus(); return; }
+  if (newPw !== confirmPw) { setProfileMsg('profile-password-msg', '两次输入的新密码不一致', false); confirmInput.focus(); return; }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ old_password: oldPw, new_password: newPw })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-password-msg', formatProfileDetail(data.detail, '密码修改失败，请重试'), false);
+      return;
+    }
+    oldInput.value = newInput.value = confirmInput.value = '';
+    setProfileMsg('profile-password-msg', '密码已修改，其他设备已退出登录', true);
+    showToast('密码修改成功', '其他设备已自动退出登录');
+  } catch (err) {
+    setProfileMsg('profile-password-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -178,6 +432,7 @@ async function handleLoginSubmit(e) {
 
 async function handleLogout() {
   if (isSubmitting) return;
+  closeUserMenu();
   if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
 
   try {
@@ -1140,7 +1395,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const dialog = activeDialog();
     if (dialog?.id === 'modal-login') closeLoginModal();
+    else if (dialog?.id === 'modal-profile') closeProfileModal();
     else if (dialog) closeDetailModal();
+    closeUserMenu();
     closeMobileNav();
   }
 });
@@ -1447,9 +1704,9 @@ async function unloadModelManually() {
   }
 }
 
-// Dialog focus and scroll management shared by login and video details.
+// Dialog focus and scroll management shared by login, profile and video details.
 function activeDialog() {
-  return ['modal-login', 'modal-video-detail'].map(id => document.getElementById(id))
+  return ['modal-login', 'modal-profile', 'modal-video-detail'].map(id => document.getElementById(id))
     .find(el => el && !el.classList.contains('hidden'));
 }
 function beginDialog(modal) {
