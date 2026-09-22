@@ -161,6 +161,23 @@ async def config_engine(req: TimeoutConfigReq, current_user: User = Depends(get_
     engine_manager.set_idle_timeout(req.timeout_seconds)
     return {"message": f"Idle timeout updated to {req.timeout_seconds}s", "status": engine_manager.get_status()}
 
+@app.post("/api/engine/load")
+async def load_engine(current_user: User = Depends(get_current_user)):
+    """Manually load the model without submitting a task (LM Studio style)."""
+    asyncio.create_task(engine_manager.ensure_model_loaded())
+    return {"message": "模型开始装入（不提交任何任务）", "status": engine_manager.get_status()}
+
+@app.post("/api/engine/unload")
+async def unload_engine(current_user: User = Depends(get_current_user)):
+    """Manually eject the model to release VRAM. Refused while tasks are pending."""
+    active = [t for t in task_queue.list_all()
+              if t.status in (TaskStatus.QUEUED, TaskStatus.PROCESSING)]
+    if active:
+        raise HTTPException(status_code=409,
+                            detail=f"队列中有 {len(active)} 个任务，不能弹出模型；请先等待完成或取消任务")
+    await engine_manager.unload_model()
+    return {"message": "模型已弹出，显存已释放", "status": engine_manager.get_status()}
+
 # Task API Routes
 
 @app.post("/api/tasks", response_model=VideoTask)

@@ -636,23 +636,27 @@ function updateTaskElapsedText() {
 }
 
 /**
- * 模型加载估算进度条：按 20~30 分钟区间推算宽度，超时改为文字说明，不伪造真实百分比
+ * 模型加载估算进度：按 20~30 分钟区间推算，超时改为文字说明，不伪造真实百分比
  */
+function computeLoadProgress(elapsedSeconds) {
+  if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
+    return { pct: '100', eta: '加载耗时较长，属正常' };
+  }
+  return {
+    pct: (elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
+    eta: elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7 ? '接近 30 分钟，属正常' : '预计 20~30 分钟'
+  };
+}
+
 function updateLoadProgress(elapsedSeconds) {
   const box = document.getElementById('task-load-progress');
   const bar = document.getElementById('task-load-progress-bar');
   const eta = document.getElementById('task-load-progress-eta');
   if (!box || !bar || !eta) return;
   box.classList.remove('hidden');
-  if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
-    bar.style.width = '100%';
-    eta.innerText = '加载耗时较长，属正常';
-  } else {
-    bar.style.width = `${(elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1)}%`;
-    eta.innerText = elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7
-      ? '接近 30 分钟，属正常'
-      : '预计 20~30 分钟';
-  }
+  const p = computeLoadProgress(elapsedSeconds);
+  bar.style.width = `${p.pct}%`;
+  eta.innerText = p.eta;
 }
 
 function hideLoadProgress() {
@@ -1065,6 +1069,7 @@ async function pollEngineStatus() {
         cancelBtn.innerText = st.state === 'STARTING' ? '取消加载' : '取消生成';
       }
     }
+    renderModelPanel();
   } catch (e) { /* 网络抖动静默降级，下一轮重试 */ }
 }
 
@@ -1159,4 +1164,171 @@ function dismissNotifyOptin(completed) {
   if (!completed && localStorage.getItem('vstudio_notify_optin')) return;
   if (!completed) localStorage.setItem('vstudio_notify_optin', 'dismissed');
   hideNotifyOptin();
+}
+
+// ==================== 13. 模型装入/弹出面板 (LM Studio 风格常驻实体) ====================
+
+let modelPanelOpen = false;
+let modelPanelTimer = null;
+
+const BADGE_BASE = 'text-[10px] px-2 py-0.5 rounded-full font-medium flex-shrink-0';
+
+function toggleModelPanel(e) {
+  if (e) e.stopPropagation();
+  modelPanelOpen = !modelPanelOpen;
+  const panel = document.getElementById('model-panel');
+  if (panel) panel.classList.toggle('hidden', !modelPanelOpen);
+  if (modelPanelOpen) {
+    renderModelPanel();
+    if (!modelPanelTimer) modelPanelTimer = setInterval(renderModelPanel, 1000);
+  } else {
+    stopModelPanelTimer();
+  }
+}
+
+function stopModelPanelTimer() {
+  if (modelPanelTimer) {
+    clearInterval(modelPanelTimer);
+    modelPanelTimer = null;
+  }
+}
+
+// 点击面板外任意处收起
+document.addEventListener('click', (e) => {
+  if (!modelPanelOpen) return;
+  const panel = document.getElementById('model-panel');
+  const btn = document.getElementById('model-control-btn');
+  if (panel && btn && !panel.contains(e.target) && !btn.contains(e.target)) {
+    modelPanelOpen = false;
+    panel.classList.add('hidden');
+    stopModelPanelTimer();
+  }
+});
+
+/**
+ * 渲染模型实体状态：参数栏小圆点 + 面板（状态徽标 / 进度 / 空闲倒计时 / 装入弹出按钮）
+ * 每次引擎轮询都会调用；面板打开时额外每秒调用以刷新倒计时与进度。
+ */
+function renderModelPanel() {
+  const st = engineStatus;
+  if (!st) return;
+
+  const dot = document.getElementById('model-status-dot');
+  const label = document.getElementById('model-state-label');
+  const badge = document.getElementById('panel-state-badge');
+  const detail = document.getElementById('panel-state-detail');
+  const loadBtn = document.getElementById('btn-model-load');
+  const unloadBtn = document.getElementById('btn-model-unload');
+  const progressBox = document.getElementById('panel-load-progress');
+  const bar = document.getElementById('panel-load-progress-bar');
+  const eta = document.getElementById('panel-load-eta');
+  if (!dot || !label || !badge || !detail || !loadBtn || !unloadBtn) return;
+
+  const hasActiveTask = allTasksCache.some(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+  const state = st.state;
+  const dotBase = 'w-2 h-2 rounded-full flex-shrink-0 transition-colors ';
+  if (progressBox) progressBox.classList.add('hidden');
+
+  if (state === 'STARTING') {
+    const loadStartMs = st.loading_started_at ? st.loading_started_at * 1000 : Date.now();
+    const elapsed = Math.max(0, Math.floor((Date.now() - loadStartMs) / 1000));
+    dot.className = dotBase + 'bg-blue-500 animate-pulse';
+    label.innerText = '装入中';
+    badge.className = BADGE_BASE + ' bg-blue-50 text-blue-600';
+    badge.innerText = '装入中';
+    detail.innerText = `模型装入中 · 已用 ${formatDuration(elapsed)}。可自由离开页面，完成后会通知你。`;
+    if (progressBox && bar && eta) {
+      progressBox.classList.remove('hidden');
+      const p = computeLoadProgress(elapsed);
+      bar.style.width = `${p.pct}%`;
+      eta.innerText = p.eta;
+    }
+    loadBtn.disabled = true;
+    loadBtn.innerText = '装入中…';
+    // 队列非空时后端会拒绝弹出（409），按钮同步禁用；手动装入时可随时停止
+    unloadBtn.disabled = hasActiveTask;
+    unloadBtn.innerText = hasActiveTask ? '任务进行中' : '停止装入';
+  } else if (state === 'BUSY') {
+    dot.className = dotBase + 'bg-indigo-500 animate-pulse';
+    label.innerText = '生成中';
+    badge.className = BADGE_BASE + ' bg-indigo-50 text-indigo-600';
+    badge.innerText = '生成中';
+    detail.innerText = '正在生成任务；完成后模型保持就绪，热态提交无需冷启动。';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '已装入';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '任务进行中';
+  } else if (state === 'READY') {
+    const remain = st.idle_remaining_seconds || 0;
+    dot.className = dotBase + 'bg-emerald-500';
+    label.innerText = '已装入';
+    badge.className = BADGE_BASE + ' bg-emerald-50 text-emerald-600';
+    badge.innerText = '已装入 · 热态';
+    detail.innerText = remain > 0
+      ? `模型已就绪，提交任务无需冷启动。无任务时 ${formatDuration(remain)} 后自动弹出释放显存。`
+      : '模型已就绪，提交任务无需冷启动。';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '已装入';
+    unloadBtn.disabled = false;
+    unloadBtn.innerText = '弹出模型';
+  } else if (state === 'STOPPING') {
+    dot.className = dotBase + 'bg-amber-500 animate-pulse';
+    label.innerText = '弹出中';
+    badge.className = BADGE_BASE + ' bg-amber-50 text-amber-600';
+    badge.innerText = '弹出中';
+    detail.innerText = '正在停止模型服务并释放显存…';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '弹出中…';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '弹出中…';
+  } else { // IDLE
+    dot.className = dotBase + 'bg-gray-300';
+    label.innerText = '未装入';
+    badge.className = BADGE_BASE + ' bg-gray-100 text-gray-500';
+    badge.innerText = '未装入';
+    detail.innerText = st.model_error
+      ? `上次装入失败：${st.model_error}`
+      : '模型未装入（0 显存占用）。提交任务会自动装入，也可手动装入。';
+    loadBtn.disabled = false;
+    loadBtn.innerText = '装入模型';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '弹出模型';
+  }
+}
+
+async function loadModelManually() {
+  try {
+    const res = await fetch('api/engine/load', { method: 'POST' });
+    if (res.status === 401) {
+      openLoginModal();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('装入请求失败', err.detail || '请稍后重试');
+      return;
+    }
+    showToast('开始装入模型', '预计 20~30 分钟，期间你可以去做别的事。');
+    await pollEngineStatus();
+    renderModelPanel();
+  } catch (err) {
+    showToast('装入请求失败', '无法连接服务器');
+  }
+}
+
+async function unloadModelManually() {
+  if (!confirm('弹出模型将立即释放显存？下次任务需要重新冷启动（约 20~30 分钟）。')) return;
+  try {
+    const res = await fetch('api/engine/unload', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast('无法弹出模型', data.detail || '请稍后重试');
+      return;
+    }
+    showToast('模型已弹出', '显存已完全释放，共用显卡不受影响。');
+    await pollEngineStatus();
+    renderModelPanel();
+  } catch (err) {
+    showToast('弹出请求失败', '无法连接服务器');
+  }
 }

@@ -197,9 +197,47 @@
             
             <!-- Left Minimal Parameters -->
             <div class="flex items-center space-x-3 text-xs text-gray-600 font-medium">
-              <!-- Model Name Label (轻量纯文本) -->
-              <span class="text-gray-700">MiniMax H3</span>
-              
+              <!-- Model Loader Control (LM Studio 风格：常驻装入/弹出实体入口) -->
+              <div class="relative">
+                <button id="model-control-btn" onclick="toggleModelPanel(event)" title="模型装入与弹出"
+                  class="flex items-center space-x-1.5 px-2 py-1 -ml-2 rounded-lg hover:bg-gray-100 transition">
+                  <span id="model-status-dot" class="w-2 h-2 rounded-full bg-gray-300 flex-shrink-0 transition-colors"></span>
+                  <span class="text-gray-700">MiniMax H3</span>
+                  <span id="model-state-label" class="text-[10px] text-gray-400 font-medium">未装入</span>
+                  <span class="text-[10px] text-gray-300">▾</span>
+                </button>
+
+                <div id="model-panel" class="hidden absolute left-0 top-full mt-2 w-80 z-40 bg-white rounded-2xl border border-gray-200 shadow-lg p-4 space-y-3 text-left">
+                  <div class="flex items-start justify-between">
+                    <div>
+                      <p class="text-xs font-bold text-gray-900">MiniMax-H3 FL2VA</p>
+                      <p class="text-[10px] text-gray-400 mt-0.5">134 GB · 分层流式卸载 · 单卡</p>
+                    </div>
+                    <span id="panel-state-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 font-medium flex-shrink-0">未装入</span>
+                  </div>
+
+                  <!-- 装入进度（按 20~30 分钟估算，不伪造真实百分比） -->
+                  <div id="panel-load-progress" class="hidden">
+                    <div class="h-1 w-full rounded-full bg-gray-200/80 overflow-hidden">
+                      <div id="panel-load-progress-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-blue-400 to-indigo-500 transition-all duration-700 ease-out"></div>
+                    </div>
+                    <div class="flex justify-between text-[10px] text-gray-400 mt-1">
+                      <span>装入中</span>
+                      <span id="panel-load-eta">预计 20~30 分钟</span>
+                    </div>
+                  </div>
+
+                  <p id="panel-state-detail" class="text-[11px] text-gray-500 leading-relaxed">模型未装入。提交任务会自动装入，也可手动装入。</p>
+
+                  <div class="flex items-center space-x-2 pt-0.5">
+                    <button id="btn-model-load" onclick="loadModelManually()" class="flex-1 py-1.5 rounded-full bg-black text-white text-[11px] font-semibold hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed transition">装入模型</button>
+                    <button id="btn-model-unload" onclick="unloadModelManually()" class="flex-1 py-1.5 rounded-full bg-white border border-gray-200 text-gray-700 text-[11px] font-semibold hover:border-gray-300 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition">弹出模型</button>
+                  </div>
+
+                  <p class="text-[10px] text-gray-300 leading-relaxed">无任务时空闲 30 分钟自动弹出，绝不长期占用共用显卡。</p>
+                </div>
+              </div>
+
               <span class="text-gray-300">|</span>
 
               <!-- Aspect Ratio Selector (带小比例图标) -->

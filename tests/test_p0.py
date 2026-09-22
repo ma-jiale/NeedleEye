@@ -285,7 +285,25 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(del_resp.json()["success"])
         self.assertEqual(client.get(f"/api/tasks/{task_id}").status_code, 404)
 
-        # 10. 登出
+        # 10. 手动弹出模型：队列为空时允许（runtime 未启动，close 为空操作）
+        resp = client.post("/api/engine/unload")
+        self.assertEqual(resp.status_code, 200)
+
+        # 11. 队列有任务时拒绝弹出，保护排队中的用户 (409)
+        queued = client.post("/api/tasks", json={"prompt": "queued task blocks eject"}).json()
+        resp = client.post("/api/engine/unload")
+        self.assertEqual(resp.status_code, 409)
+        client.delete(f"/api/tasks/{queued['task_id']}")
+
+        # 12. 手动装入模型（patch 掉真实 sglang 启动，仅验证端点契约）
+        from unittest.mock import AsyncMock
+        from vstudio import server as server_module
+        with patch.object(server_module.engine_manager, 'ensure_model_loaded', new=AsyncMock()):
+            resp = client.post("/api/engine/load")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("state", resp.json()["status"])
+
+        # 13. 登出
         logout_resp = client.post("/api/auth/logout")
         self.assertEqual(logout_resp.status_code, 200)
         self.assertEqual(client.get("/api/tasks").status_code, 401)

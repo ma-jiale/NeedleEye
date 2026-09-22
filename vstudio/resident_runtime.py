@@ -82,6 +82,20 @@ class ResidentRuntime:
             await asyncio.sleep(2)
         raise TimeoutError('模型加载超时')
 
+    async def warmup(self):
+        """Load the resident server without submitting a job (manual model load from the UI)."""
+        async with self.lock:
+            try:
+                async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{settings.engine_port}',
+                                             trust_env=False, timeout=30) as client:
+                    await self._ensure_ready(client)
+            except BaseException:
+                # Same contract as generate(): never leave a half-started server behind.
+                await self._close()
+                raise
+            finally:
+                self.last_used = time.monotonic()
+
     async def generate(self, task, output, log, ready):
         async with self.lock:
             with open(log, 'ab', buffering=0) as log_file:
