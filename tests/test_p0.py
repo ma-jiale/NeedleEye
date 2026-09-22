@@ -232,7 +232,7 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
 
         # Ensure user exists for test
         if not auth_manager.get_user_by_username("majiale"):
-            auth_manager.create_user("majiale", "vstudio2026", is_admin=True)
+            auth_manager.create_user("majiale", "majiale", is_admin=True)
 
         # 1. 未登录请求被 401 拦截
         unauth_resp = client.get("/api/tasks")
@@ -243,7 +243,7 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bad_login.status_code, 401)
 
         # 3. 正确密码登录成功并颁发 Cookie
-        login_resp = client.post("/api/auth/login", json={"username": "majiale", "password": "vstudio2026"})
+        login_resp = client.post("/api/auth/login", json={"username": "majiale", "password": "majiale"})
         self.assertEqual(login_resp.status_code, 200)
         self.assertIn("vstudio_session", login_resp.cookies)
 

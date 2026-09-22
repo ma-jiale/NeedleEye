@@ -789,6 +789,7 @@ function renderHistoryPage(tasks) {
 function renderQueuePage(pending, finishedOrFailed) {
   const container = document.getElementById('queue-page-list');
   if (!container) return;
+  let html = '';
 
   if (pending.length === 0 && finishedOrFailed.length === 0) {
     container.innerHTML = '<div class="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400 text-xs">当前没有排队或执行中的任务</div>';

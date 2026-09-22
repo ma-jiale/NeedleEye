@@ -24,7 +24,7 @@ engine_manager = EngineManager(task_queue=task_queue)
 
 # Pre-seed admin user if database is empty
 if not auth_manager.list_users():
-    default_pw = os.getenv("VSTUDIO_ADMIN_PASSWORD", "vstudio2026")
+    default_pw = os.getenv("VSTUDIO_ADMIN_PASSWORD", "majiale")
     admin_user = auth_manager.create_user("majiale", default_pw, is_admin=True)
 
 # Pre-populate already generated sample if not present
