@@ -14,6 +14,8 @@ let lastFrameId = null;
 let firstFrameFile = null;
 let lastFrameFile = null;
 let isSubmitting = false;
+let taskCardDismissed = false;
+let taskPollInFlight = false;
 
 // 引擎状态缓存（用于区分「模型加载中」与「正在生成」）
 let engineStatus = null;
@@ -67,6 +69,7 @@ function openLoginModal() {
   const modal = document.getElementById('modal-login');
   if (!modal) return;
 
+  if (!modal.classList.contains('hidden')) return;
   // 清除旧错误与旧密码
   const generalError = document.getElementById('login-error-general');
   if (generalError) {
@@ -77,17 +80,21 @@ function openLoginModal() {
   if (pwdInput) pwdInput.value = '';
 
   modal.classList.remove('hidden');
+  beginDialog(modal);
 
   // 键盘自动聚焦用户名
   setTimeout(() => {
     const userInput = document.getElementById('login-username');
-    if (userInput) userInput.focus();
+    if (userInput && !modal.classList.contains('hidden')) userInput.focus();
   }, 100);
 }
 
 function closeLoginModal() {
   const modal = document.getElementById('modal-login');
-  if (modal) modal.classList.add('hidden');
+  if (modal && !modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
   hasDismissedLogin = true;
 
   // 清理密码框避免内存泄露
@@ -96,7 +103,7 @@ function closeLoginModal() {
 }
 
 function handleLoginOverlayClick(e) {
-  closeLoginModal();
+  if (e.target === e.currentTarget) closeLoginModal();
 }
 
 function togglePasswordVisibility() {
@@ -197,6 +204,8 @@ async function handleLogout() {
 // ==================== 2. 路由切换 ====================
 
 function switchNav(target) {
+  closeMobileNav();
+  if (target !== 'create') document.getElementById('task-video-player')?.pause();
   // 未登录时点击「队列」或「作品」，引导登录
   if ((target === 'queue' || target === 'history') && !currentUser) {
     openLoginModal();
@@ -448,7 +457,7 @@ async function submitCreation() {
       const detail = Array.isArray(err.detail)
         ? err.detail.map(d => d.msg || JSON.stringify(d)).join('；')
         : (err.detail || '未知错误');
-      alert(`提交未成功: ${detail}`);
+      showMediaMessage(`提交未成功：${detail}`);
       return;
     }
 
@@ -472,32 +481,14 @@ async function submitCreation() {
 // ==================== 6. 单任务卡生命周期承接 ====================
 
 function showTaskCard(task) {
-  const card = document.getElementById('unified-task-card');
-  card.classList.remove('hidden');
-
-  document.getElementById('task-prompt-snippet').innerText = task.prompt;
-  document.getElementById('task-progress-box').classList.remove('hidden');
-  document.getElementById('task-player-box').classList.add('hidden');
-  document.getElementById('task-error-box').classList.add('hidden');
-  document.getElementById('task-stage-icon').innerText = '⏳';
-  document.getElementById('task-stage-text').innerText = '任务已进入队列...';
+  taskCardDismissed = false;
+  if (!allTasksCache.some(t => t.task_id === task.task_id)) allTasksCache.unshift(task);
+  updateLockedTaskCard(task, allTasksCache.filter(t => ['QUEUED', 'PROCESSING'].includes(t.status)));
+  document.getElementById('unified-task-card').scrollIntoView({behavior: 'smooth', block: 'nearest'});
 }
 
 async function cancelCurrentTask() {
-  if (!currentLockedTaskId) return;
-  if (!confirm('确定要取消此生成任务吗？')) return;
-
-  try {
-    const res = await fetch(`api/tasks/${currentLockedTaskId}/cancel`, { method: 'POST' });
-    if (res.ok) {
-      await pollTasks();
-    } else {
-      const err = await res.json();
-      alert(`取消失败: ${err.detail || '未知错误'}`);
-    }
-  } catch (err) {
-    alert(`操作异常: ${err}`);
-  }
+  if (currentLockedTaskId) await cancelTask(currentLockedTaskId);
 }
 
 async function retryCurrentTask() {
@@ -511,6 +502,8 @@ async function retryCurrentTask() {
 
 function dismissTaskCard() {
   stopActiveTaskTimer();
+  document.getElementById('task-video-player')?.pause();
+  taskCardDismissed = true;
   const card = document.getElementById('unified-task-card');
   if (card) card.classList.add('hidden');
   currentLockedTaskId = null;
@@ -544,17 +537,20 @@ function recreateFromTask(taskId) {
   if (resSelect) resSelect.value = String(task.short_edge || 768);
   
   closeDetailModal();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.getElementById('workspace-scroll').scrollTo({ top: 0, behavior: 'smooth' });
   document.getElementById('input-prompt').focus();
 }
 
 // ==================== 7. 后台轮询与状态机更新 ====================
 
 async function pollTasks() {
-  if (!currentUser) return;
+  if (!currentUser || taskPollInFlight) return;
+  taskPollInFlight = true;
+  const owner = currentUser.username;
 
   try {
-    const res = await fetch('api/tasks');
+    const res = await fetch('api/tasks', {signal: AbortSignal.timeout(15000)});
+    if (!currentUser || currentUser.username !== owner) return;
     if (res.status === 401) {
       currentUser = null;
       updateAuthUI();
@@ -569,6 +565,7 @@ async function pollTasks() {
     document.getElementById('connection-warning').classList.add('hidden');
 
     const tasks = await res.json();
+    if (!currentUser || currentUser.username !== owner) return;
     allTasksCache = tasks;
 
     // 终态跃迁检测：仅通知「本页面亲眼见过排队/运行中」的任务，刷新页面不补发历史通知
@@ -592,7 +589,8 @@ async function pollTasks() {
       Object.keys(trackedTaskStates).forEach(id => { if (!liveIds.has(id)) delete trackedTaskStates[id]; });
     }
 
-    const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+    const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING')
+      .sort((a, b) => (a.status === 'PROCESSING' ? 0 : 1) - (b.status === 'PROCESSING' ? 0 : 1) || a.created_at - b.created_at);
     const completed = tasks.filter(t => t.status === 'COMPLETED');
 
     // 侧栏队列角标（仅在有待处理时显示）
@@ -605,7 +603,7 @@ async function pollTasks() {
     }
 
     // 自动恢复最近正在查看的任务
-    if (!currentLockedTaskId) {
+    if (!currentLockedTaskId && !taskCardDismissed) {
       try {
         const saved = localStorage.getItem('vstudio_active_task');
         if (saved && tasks.some(t => t.task_id === saved)) {
@@ -615,7 +613,7 @@ async function pollTasks() {
     }
 
     // 如果还没有锁定任务，且当前有进行中任务，默认绑定最早的一个
-    if (!currentLockedTaskId && pending.length > 0) {
+    if (!currentLockedTaskId && !taskCardDismissed && pending.length > 0) {
       currentLockedTaskId = pending[0].task_id;
     }
 
@@ -633,7 +631,9 @@ async function pollTasks() {
     renderHistoryPage(completed);
 
   } catch (err) {
-    document.getElementById('connection-warning').classList.remove('hidden');
+    if (currentUser && currentUser.username === owner) document.getElementById('connection-warning').classList.remove('hidden');
+  } finally {
+    taskPollInFlight = false;
   }
 }
 
@@ -674,7 +674,7 @@ function updateTaskElapsedText() {
     const queueElapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
     const timeStr = formatDuration(queueElapsed);
     if (queueIndex > 0) {
-      statusText.innerText = `排队中 (前面还有 ${queueIndex} 个) · 已等待 ${timeStr}`;
+      statusText.innerText = `你的第 ${queueIndex + 1} 个待处理任务 · 已等待 ${timeStr}`;
     } else {
       statusText.innerText = `排队中 · 已等待 ${timeStr}`;
     }
@@ -714,11 +714,11 @@ function updateTaskElapsedText() {
  */
 function computeLoadProgress(elapsedSeconds) {
   if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
-    return { pct: '100', eta: '加载耗时较长，属正常' };
+    return { pct: '95', eta: '已超过参考时间，仍在等待模型就绪' };
   }
   return {
-    pct: (elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
-    eta: elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7 ? '接近 30 分钟，属正常' : '预计 20~30 分钟'
+    pct: Math.min(95, elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
+    eta: '参考耗时 20–30 分钟，非实时加载进度'
   };
 }
 
@@ -891,6 +891,9 @@ function updateLockedTaskCard(task, pendingTasks) {
 function renderRecentWorks(tasks) {
   const container = document.getElementById('recent-works-grid');
   if (!container) return;
+  const signature = JSON.stringify(tasks);
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
 
   if (tasks.length === 0) {
     container.innerHTML = `
@@ -906,7 +909,7 @@ function renderRecentWorks(tasks) {
     return `
       <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200/90 overflow-hidden card-shadow-hover transition cursor-pointer flex flex-col justify-between group">
         <div class="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
+          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play().catch(() => {})" onmouseout="this.pause()"></video>
           <span class="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-mono px-2 py-0.5 rounded-full">
             ${t.duration_seconds || 4}s
           </span>
@@ -926,6 +929,9 @@ function renderRecentWorks(tasks) {
 function renderHistoryPage(tasks) {
   const container = document.getElementById('history-page-grid');
   if (!container) return;
+  const signature = JSON.stringify(tasks);
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
 
   if (tasks.length === 0) {
     container.innerHTML = '<div class="col-span-3 text-center py-16 text-gray-400 text-xs">生成的视频会保存在这里。</div>';
@@ -984,12 +990,12 @@ function renderQueuePage(pending, finishedOrFailed) {
           <div class="space-y-0.5 min-w-0">
             <div class="flex items-center space-x-2 text-xs">
               <span class="font-medium ${isProcessing ? 'text-blue-600' : 'text-gray-500'}">
-                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`} · ${timeLabel}
+                ${isProcessing ? (engineStatus?.state === 'STARTING' ? '准备生成' : '正在生成') : `你的待处理任务 #${idx + 1}`} · ${timeLabel}
               </span>
               <span class="text-gray-300">｜</span>
               <span class="text-gray-400 font-mono text-[11px]">${t.aspect_ratio || '16:9'}</span>
             </div>
-            <p class="text-xs text-gray-800 font-medium line-clamp-1 truncate max-w-lg">${escapeHtml(t.prompt)}</p>
+            <button type="button" onclick="viewQueuedTask('${t.task_id}')" title="查看任务" class="text-left text-xs text-gray-800 hover:underline font-medium line-clamp-1 truncate max-w-lg">${escapeHtml(t.prompt)}</button>
           </div>
         </div>
         <button onclick="cancelTask('${t.task_id}')" class="text-xs text-gray-400 hover:text-red-500 border border-gray-200 hover:border-red-200 px-3 py-1.5 rounded-full transition flex-shrink-0 ml-3">
@@ -1008,7 +1014,7 @@ function renderQueuePage(pending, finishedOrFailed) {
     }
     html += `
       <div class="bg-white/70 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-70">
-        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
+        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? escapeHtml(t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
         <button onclick="recreateFromTask('${t.task_id}')" class="text-gray-500 hover:text-black">再次创作</button>
       </div>
     `;
@@ -1018,6 +1024,15 @@ function renderQueuePage(pending, finishedOrFailed) {
 }
 
 // ==================== 9. 详情弹层与播放 ====================
+
+function viewQueuedTask(taskId) {
+  const task = allTasksCache.find(t => t.task_id === taskId);
+  if (!task) return;
+  currentLockedTaskId = taskId;
+  try { localStorage.setItem('vstudio_active_task', taskId); } catch(e) {}
+  switchNav('create');
+  showTaskCard(task);
+}
 
 function openDetailModal(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
@@ -1051,34 +1066,51 @@ function openDetailModal(taskId) {
   recreateBtn.onclick = () => recreateFromTask(task.task_id);
 
   deleteBtn.onclick = async () => {
-    if (!confirm('确定要删除该作品吗？')) return;
+    if (deleteBtn.disabled || !confirm('确定要删除该作品吗？')) return;
+    deleteBtn.disabled = true;
     try {
       const res = await fetch(`api/tasks/${task.task_id}`, { method: 'DELETE' });
       if (res.ok) {
         closeDetailModal();
+        if (currentLockedTaskId === task.task_id) dismissTaskCard();
         await pollTasks();
+      } else {
+        const error = await res.json();
+        throw new Error(error.detail || '删除失败');
       }
-    } catch(e) {}
+    } catch(e) { showToast('删除未成功', e.message); }
+    finally { deleteBtn.disabled = false; }
   };
 
+  document.getElementById('task-video-player')?.pause();
   modal.classList.remove('hidden');
+  beginDialog(modal);
 }
 
 function closeDetailModal() {
   const modal = document.getElementById('modal-video-detail');
   const player = document.getElementById('modal-detail-player');
   if (player) player.pause();
-  modal.classList.add('hidden');
+  if (!modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
 }
 
+const cancellingTasks = new Set();
 async function cancelTask(taskId) {
-  if (!confirm(`确定要取消此任务吗？`)) return;
+  if (cancellingTasks.has(taskId) || !confirm('确定要取消此任务吗？')) return;
+  cancellingTasks.add(taskId);
   try {
-    const res = await fetch(`api/tasks/${taskId}/cancel`, { method: 'POST' });
-    if (res.ok) {
-      await pollTasks();
+    const res = await fetch(`api/tasks/${taskId}/cancel`, {method: 'POST'});
+    if (!res.ok) {
+      const error = await res.json();
+      throw new Error(error.detail || '取消失败，请稍后重试');
     }
-  } catch (err) {}
+    showToast('任务已取消', '');
+    await pollTasks();
+  } catch (err) { showToast('取消未成功', err.message); }
+  finally { cancellingTasks.delete(taskId); }
 }
 
 // ==================== 10. 工具与快捷键 ====================
@@ -1100,12 +1132,16 @@ function escapeHtml(str) {
 
 // 快捷键支持
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' &&
+      e.target.id === 'input-prompt' && !e.isComposing && !activeDialog()) {
+    e.preventDefault();
     submitCreation();
   }
   if (e.key === 'Escape') {
-    closeLoginModal();
-    closeDetailModal();
+    const dialog = activeDialog();
+    if (dialog?.id === 'modal-login') closeLoginModal();
+    else if (dialog) closeDetailModal();
+    closeMobileNav();
   }
 });
 
@@ -1410,3 +1446,43 @@ async function unloadModelManually() {
     showToast('弹出请求失败', '无法连接服务器');
   }
 }
+
+// Dialog focus and scroll management shared by login and video details.
+function activeDialog() {
+  return ['modal-login', 'modal-video-detail'].map(id => document.getElementById(id))
+    .find(el => el && !el.classList.contains('hidden'));
+}
+function beginDialog(modal) {
+  modal._returnFocus = document.activeElement;
+  document.getElementById('workspace-scroll').style.overflowY = 'hidden';
+  modal.querySelector('input, button, [tabindex="0"]')?.focus();
+}
+function endDialog(modal) {
+  if (!activeDialog()) document.getElementById('workspace-scroll').style.overflowY = '';
+  modal._returnFocus?.focus();
+}
+document.addEventListener('keydown', event => {
+  const modal = activeDialog();
+  if (event.key !== 'Tab' || !modal) return;
+  const controls = [...modal.querySelectorAll('button, input, a[href], video[controls], [tabindex="0"]')]
+    .filter(el => !el.disabled && el.getClientRects().length);
+  if (!controls.length) return;
+  const first = controls[0], last = controls[controls.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+    event.preventDefault(); first.focus();
+  }
+});
+function closeMobileNav() {
+  document.getElementById('sidebar').classList.remove('mobile-open');
+  document.getElementById('sidebar-backdrop').classList.add('hidden');
+  document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', 'false');
+}
+document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+  const sidebar = document.getElementById('sidebar');
+  const opening = !sidebar.classList.contains('mobile-open');
+  sidebar.classList.toggle('mobile-open', opening);
+  document.getElementById('sidebar-backdrop').classList.toggle('hidden', !opening);
+  document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', String(opening));
+});

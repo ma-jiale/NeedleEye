@@ -22,6 +22,7 @@
 <body class="min-h-screen flex bg-[#f7f8fa] text-[#111827] antialiased select-none overflow-x-hidden">
 
   <!-- Left Sidebar (白底，纯净导航：创作 / 队列 / 作品) -->
+  <button id="sidebar-backdrop" aria-label="关闭导航" onclick="closeMobileNav()" class="hidden fixed inset-0 bg-black/30 z-20 md:hidden"></button>
   <aside id="sidebar" class="w-52 bg-white border-r border-[#eaecf0] flex flex-col justify-between flex-shrink-0 z-30 transition-all duration-300">
     <div>
       <!-- Brand Logo (黑白像素风 Logo) -->
@@ -85,12 +86,12 @@
   </aside>
 
   <!-- Main View Area (顶部浅蓝柔和渐变与质感) -->
-  <div class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto relative ambient-top-gradient subtle-texture">
+  <div id="workspace-scroll" class="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto relative ambient-top-gradient subtle-texture">
     
     <!-- Top Bar (静默顶栏，无干扰按钮) -->
     <header class="h-12 flex items-center justify-between px-8 z-20 flex-shrink-0">
       <div class="flex items-center space-x-3">
-        <button id="mobile-menu-btn" class="md:hidden text-gray-600 p-1.5 rounded-lg hover:bg-gray-100">
+        <button id="mobile-menu-btn" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false" class="md:hidden text-gray-600 p-1.5 rounded-lg hover:bg-gray-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
           </svg>
@@ -466,7 +467,7 @@
   </div>
 
   <!-- Video Detail Modal (作品详情弹层：沉浸式观看、下载与再次创作) -->
-  <div id="modal-video-detail" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeDetailModal(event)">
+  <div id="modal-video-detail" role="dialog" aria-modal="true" aria-label="视频详情" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeDetailModal(event)">
     <div class="bg-white rounded-3xl max-w-2xl w-full overflow-hidden card-shadow space-y-4 p-5" onclick="event.stopPropagation()">
       <div class="flex items-center justify-between pb-2 border-b border-gray-100">
         <span class="text-xs text-gray-400 font-mono" id="modal-detail-time">--</span>
@@ -498,7 +499,7 @@
   </div>
 
   <!-- Login Modal (双栏大圆角弹窗，对齐即梦截图设计) -->
-  <div id="modal-login" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="handleLoginOverlayClick(event)">
+  <div id="modal-login" role="dialog" aria-modal="true" aria-label="登录 V Studio" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onclick="handleLoginOverlayClick(event)">
     <div class="bg-white rounded-3xl max-w-4xl w-full overflow-hidden card-shadow flex flex-col md:flex-row relative" onclick="event.stopPropagation()">
       
       <!-- Close Button -->
@@ -576,7 +577,7 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=keyframes1"></script>
+  <script src="static/app.js?v=ux2"></script>
 
   <!-- Toast Stack (轻量通知，右下角自动消失) -->
   <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>

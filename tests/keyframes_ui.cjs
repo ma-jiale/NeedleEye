@@ -5,7 +5,7 @@ const nodes = new Map();
 function node(id) {
   if (!nodes.has(id)) {
     const classes = new Set();
-    nodes.set(id, {value:'',textContent:'',disabled:false,focus(){},classList:{
+    nodes.set(id, {value:'',textContent:'',disabled:false,focus(){},scrollTo(){},classList:{
       add(x){classes.add(x)},remove(x){classes.delete(x)},
       toggle(x,on){if(on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}
     }});
