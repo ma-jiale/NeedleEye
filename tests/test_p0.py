@@ -303,7 +303,21 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn("state", resp.json()["status"])
 
-        # 13. 登出
+        # 13. 时长/分辨率/宽高比范围校验（模型硬约束前移到 API 层）
+        resp = client.post("/api/tasks", json={"prompt": "duration too short", "duration_seconds": 3})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "duration too long", "duration_seconds": 16})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "bad aspect ratio", "aspect_ratio": "7:5"})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "10s at 512P", "duration_seconds": 10, "short_edge": 512, "aspect_ratio": "4:3"})
+        self.assertEqual(resp.status_code, 200)
+        opened = resp.json()
+        self.assertEqual(opened["duration_seconds"], 10)
+        self.assertEqual(opened["short_edge"], 512)
+        client.delete(f"/api/tasks/{opened['task_id']}")
+
+        # 14. 登出
         logout_resp = client.post("/api/auth/logout")
         self.assertEqual(logout_resp.status_code, 200)
         self.assertEqual(client.get("/api/tasks").status_code, 401)

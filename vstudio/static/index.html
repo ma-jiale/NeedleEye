@@ -246,14 +246,39 @@
                   <option value="16:9" selected>16:9 横屏</option>
                   <option value="9:16">9:16 竖屏</option>
                   <option value="1:1">1:1 方形</option>
+                  <option value="21:9">21:9 宽银幕</option>
+                  <option value="4:3">4:3 经典</option>
+                  <option value="3:4">3:4 竖版</option>
                 </select>
                 <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
               </div>
 
               <span class="text-gray-300">|</span>
 
-              <!-- Duration (当前单选固定 4 秒) -->
-              <span class="text-gray-600">4 秒</span>
+              <!-- Duration (模型硬区间 4~15 秒) -->
+              <div class="relative">
+                <select id="param-duration" class="appearance-none bg-transparent hover:text-gray-950 font-medium pr-4 focus:outline-none cursor-pointer">
+                  <option value="4" selected>4 秒</option>
+                  <option value="6">6 秒</option>
+                  <option value="8">8 秒</option>
+                  <option value="10">10 秒</option>
+                  <option value="12">12 秒</option>
+                  <option value="15">15 秒</option>
+                </select>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
+              </div>
+
+              <span class="text-gray-300">|</span>
+
+              <!-- Resolution (短边像素，768 为验证值且是像素预算上限) -->
+              <div class="relative">
+                <select id="param-resolution" class="appearance-none bg-transparent hover:text-gray-950 font-medium pr-4 focus:outline-none cursor-pointer">
+                  <option value="768" selected>768P</option>
+                  <option value="640">640P</option>
+                  <option value="512">512P</option>
+                </select>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
+              </div>
             </div>
 
             <!-- Right Circular Up-Arrow Button -->
@@ -302,11 +327,11 @@
             <span id="task-meta-tags" class="text-xs text-gray-400 font-normal ml-2 select-none inline-flex items-center space-x-1 align-baseline">
               <span>MiniMax H3</span>
               <span>｜</span>
-              <span>4s</span>
+              <span id="task-duration-badge">4s</span>
               <span>｜</span>
               <span id="task-aspect-badge">16:9</span>
               <span>｜</span>
-              <span>720P</span>
+              <span id="task-resolution-badge">768P</span>
             </span>
           </div>
 

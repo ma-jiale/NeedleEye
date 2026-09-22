@@ -4,7 +4,10 @@ import uuid
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# Mirrors MINIMAX_H3_FINITE_ASPECT_RATIOS in the SGLang stack ("auto" also passes validation).
+ALLOWED_ASPECT_RATIOS = ("21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "auto")
 
 class TaskStatus(str, Enum):
     QUEUED = "QUEUED"
@@ -15,11 +18,20 @@ class TaskStatus(str, Enum):
 
 class TaskCreateReq(BaseModel):
     prompt: str
-    short_edge: int = 768
+    # MiniMax H3 hard bounds: duration 4-15s, short edge up to the verified 768
+    # (the server clamps total pixels at 768x1344 anyway, so >768 buys nothing).
+    short_edge: int = Field(default=768, ge=256, le=768)
     aspect_ratio: str = "16:9"
-    duration_seconds: int = 4
-    num_inference_steps: int = 50
+    duration_seconds: int = Field(default=4, ge=4, le=15)
+    num_inference_steps: int = Field(default=50)
     seed: Optional[int] = None
+
+    @field_validator("aspect_ratio")
+    @classmethod
+    def _check_aspect_ratio(cls, value: str) -> str:
+        if value not in ALLOWED_ASPECT_RATIOS:
+            raise ValueError(f"must be one of {', '.join(ALLOWED_ASPECT_RATIOS)}")
+        return value
 
 class VideoTask(BaseModel):
     task_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])

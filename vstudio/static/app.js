@@ -365,8 +365,8 @@ async function submitCreation() {
   const payload = {
     prompt: prompt,
     aspect_ratio: document.getElementById('param-aspect-ratio').value,
-    duration_seconds: 4,
-    short_edge: 768,
+    duration_seconds: parseInt(document.getElementById('param-duration').value, 10) || 4,
+    short_edge: parseInt(document.getElementById('param-resolution').value, 10) || 768,
     num_inference_steps: 35,
     seed: Math.floor(Math.random() * 1000000)
   };
@@ -387,7 +387,10 @@ async function submitCreation() {
 
     if (!res.ok) {
       const err = await res.json();
-      alert(`提交未成功: ${err.detail || '未知错误'}`);
+      const detail = Array.isArray(err.detail)
+        ? err.detail.map(d => d.msg || JSON.stringify(d)).join('；')
+        : (err.detail || '未知错误');
+      alert(`提交未成功: ${detail}`);
       return;
     }
 
@@ -468,6 +471,10 @@ function recreateFromTask(taskId) {
   switchNav('create');
   document.getElementById('input-prompt').value = task.prompt;
   document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
+  const durSelect = document.getElementById('param-duration');
+  if (durSelect) durSelect.value = String(task.duration_seconds || 4);
+  const resSelect = document.getElementById('param-resolution');
+  if (resSelect) resSelect.value = String(task.short_edge || 768);
   
   closeDetailModal();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -693,6 +700,10 @@ function updateLockedTaskCard(task, pendingTasks) {
   document.getElementById('task-prompt-snippet').innerText = task.prompt;
   const aspectBadge = document.getElementById('task-aspect-badge');
   if (aspectBadge) aspectBadge.innerText = task.aspect_ratio || '16:9';
+  const durationBadge = document.getElementById('task-duration-badge');
+  if (durationBadge) durationBadge.innerText = `${task.duration_seconds || 4}s`;
+  const resolutionBadge = document.getElementById('task-resolution-badge');
+  if (resolutionBadge) resolutionBadge.innerText = `${task.short_edge || 768}P`;
 
   // 多任务队列引流提示
   const otherCount = pendingTasks.filter(t => t.task_id !== task.task_id).length;
