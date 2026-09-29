@@ -4,7 +4,7 @@ import uuid
 from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Mirrors MINIMAX_H3_FINITE_ASPECT_RATIOS in the SGLang stack ("auto" also passes validation).
 ALLOWED_ASPECT_RATIOS = ("21:9", "16:9", "4:3", "1:1", "3:4", "9:16", "auto")
@@ -17,6 +17,15 @@ class TaskStatus(str, Enum):
     CANCELLED = "CANCELLED"
 
 class TaskCreateReq(BaseModel):
+    first_frame_id: Optional[str] = Field(default=None, pattern=r'^[0-9a-f]{32}$')
+    last_frame_id: Optional[str] = Field(default=None, pattern=r'^[0-9a-f]{32}$')
+
+    @model_validator(mode='after')
+    def validate_keyframes(self):
+        if self.last_frame_id and not self.first_frame_id:
+            raise ValueError('添加尾帧前需要首帧')
+        return self
+
     prompt: str
     # MiniMax H3 hard bounds: duration 4-15s, short edge up to the verified 768
     # (the server clamps total pixels at 768x1344 anyway, so >768 buys nothing).
@@ -34,6 +43,8 @@ class TaskCreateReq(BaseModel):
         return value
 
 class VideoTask(BaseModel):
+    first_frame_id: Optional[str] = None
+    last_frame_id: Optional[str] = None
     task_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     owner_id: str = "majiale"
     prompt: str
@@ -141,4 +152,3 @@ class TaskQueue:
         """Clears all tasks (useful for tests)."""
         self.tasks.clear()
         self._save()
-

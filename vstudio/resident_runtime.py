@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from vstudio.config import settings
+from vstudio.media import h3_request
 
 
 class ResidentRuntime:
@@ -97,6 +98,7 @@ class ResidentRuntime:
                 self.last_used = time.monotonic()
 
     async def generate(self, task, output, log, ready):
+        inputs = h3_request(task)  # Validate files before loading the model.
         async with self.lock:
             with open(log, 'ab', buffering=0) as log_file:
                 self._log = log_file
@@ -107,9 +109,7 @@ class ResidentRuntime:
                         ready()
                         payload = dict(prompt=task.prompt, seconds=task.duration_seconds,
                                        seed=task.seed, num_inference_steps=task.num_inference_steps,
-                                       task='t2va', conditions=[], target=dict(
-                                           short_edge=task.short_edge, aspect_ratio=task.aspect_ratio,
-                                           duration_seconds=task.duration_seconds))
+                                       **inputs)
                         response = await client.post('/v1/videos', json=payload)
                         response.raise_for_status()
                         job_id = response.json()['id']

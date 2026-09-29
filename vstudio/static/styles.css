@@ -130,3 +130,20 @@ body {
   0% { background-position: -150% 0; }
   100% { background-position: 250% 0; }
 }
+
+/* Touch targets, compact screens and reduced motion. */
+@media (max-width: 767px) {
+  #sidebar { position: fixed; inset: 0 auto 0 0; transform: translateX(-100%); }
+  #sidebar.mobile-open { transform: translateX(0); }
+  #workspace-scroll > header { padding-inline: 12px; }
+  #thumbnails-strip { flex-wrap: wrap; gap: 8px; }
+  #thumb-first-box > button:last-child,
+  #thumb-last-box > button:last-child { opacity: 1; width: 24px; height: 24px; }
+}
+[role="dialog"] > div { max-height: calc(100dvh - 32px); overflow-y: auto; }
+button:focus-visible, [role="button"]:focus-visible { outline: 2px solid #1677ff; outline-offset: 3px; }
+#recent-works-grid > .col-span-3, #history-page-grid > .col-span-3 { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+#modal-detail-prompt, #task-prompt-snippet { user-select: text; }

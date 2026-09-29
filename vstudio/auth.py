@@ -22,6 +22,7 @@ ph = PasswordHasher(
 class User(BaseModel):
     id: str
     username: str
+    nickname: Optional[str] = None
     is_admin: bool
     is_active: bool
     created_at: float
@@ -56,6 +57,10 @@ class AuthManager:
                     created_at REAL NOT NULL
                 )
             """)
+            # Migration: add nickname column to pre-existing databases.
+            columns = {row["name"] for row in cursor.execute("PRAGMA table_info(users)")}
+            if "nickname" not in columns:
+                cursor.execute("ALTER TABLE users ADD COLUMN nickname TEXT")
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
                     token_hash TEXT PRIMARY KEY,
@@ -92,14 +97,15 @@ class AuthManager:
         with self._get_conn() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                INSERT INTO users (id, username, password_hash, is_admin, is_active, created_at)
-                VALUES (?, ?, ?, ?, 1, ?)
-            """, (user_id, username, password_hash, 1 if is_admin else 0, now))
+                INSERT INTO users (id, username, password_hash, nickname, is_admin, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+            """, (user_id, username, password_hash, username, 1 if is_admin else 0, now))
             conn.commit()
 
         return User(
             id=user_id,
             username=username,
+            nickname=username,
             is_admin=is_admin,
             is_active=True,
             created_at=now
@@ -108,69 +114,83 @@ class AuthManager:
     def get_user_by_id(self, user_id: str) -> Optional[User]:
         with self._get_conn() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, username, is_admin, is_active, created_at FROM users WHERE id = ?", (user_id,))
+            cursor.execute("SELECT id, username, nickname, is_admin, is_active, created_at FROM users WHERE id = ?", (user_id,))
             row = cursor.fetchone()
             if row:
-                return User(
-                    id=row["id"],
-                    username=row["username"],
-                    is_admin=bool(row["is_admin"]),
-                    is_active=bool(row["is_active"]),
-                    created_at=row["created_at"]
-                )
+                return self._row_to_user(row)
         return None
 
     def get_user_by_username(self, username: str) -> Optional[User]:
         username = username.strip().lower()
         with self._get_conn() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, username, is_admin, is_active, created_at FROM users WHERE username = ?", (username,))
+            cursor.execute("SELECT id, username, nickname, is_admin, is_active, created_at FROM users WHERE username = ?", (username,))
             row = cursor.fetchone()
             if row:
-                return User(
-                    id=row["id"],
-                    username=row["username"],
-                    is_admin=bool(row["is_admin"]),
-                    is_active=bool(row["is_active"]),
-                    created_at=row["created_at"]
-                )
+                return self._row_to_user(row)
         return None
+
+    @staticmethod
+    def _row_to_user(row) -> User:
+        return User(
+            id=row["id"],
+            username=row["username"],
+            nickname=row["nickname"] or row["username"],
+            is_admin=bool(row["is_admin"]),
+            is_active=bool(row["is_active"]),
+            created_at=row["created_at"]
+        )
 
     def verify_credentials(self, username: str, password: str) -> Optional[User]:
         username = username.strip().lower()
         with self._get_conn() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, username, password_hash, is_admin, is_active, created_at FROM users WHERE username = ?", (username,))
+            cursor.execute("SELECT id, username, nickname, password_hash, is_admin, is_active, created_at FROM users WHERE username = ?", (username,))
             row = cursor.fetchone()
             if not row:
                 return None
             if not row["is_active"]:
                 return None
             if self.verify_password(row["password_hash"], password):
-                return User(
-                    id=row["id"],
-                    username=row["username"],
-                    is_admin=bool(row["is_admin"]),
-                    is_active=bool(row["is_active"]),
-                    created_at=row["created_at"]
-                )
+                return self._row_to_user(row)
         return None
 
     def list_users(self) -> List[User]:
         with self._get_conn() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, username, is_admin, is_active, created_at FROM users ORDER BY created_at ASC")
+            cursor.execute("SELECT id, username, nickname, is_admin, is_active, created_at FROM users ORDER BY created_at ASC")
             rows = cursor.fetchall()
-            return [
-                User(
-                    id=r["id"],
-                    username=r["username"],
-                    is_admin=bool(r["is_admin"]),
-                    is_active=bool(r["is_active"]),
-                    created_at=r["created_at"]
-                )
-                for r in rows
-            ]
+            return [self._row_to_user(r) for r in rows]
+
+    def update_nickname(self, user_id: str, nickname: str) -> Optional[User]:
+        nickname = nickname.strip()
+        if not nickname or len(nickname) > 30:
+            return None
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("UPDATE users SET nickname = ? WHERE id = ?", (nickname, user_id))
+            conn.commit()
+        return self.get_user_by_id(user_id)
+
+    def change_password(self, user_id: str, old_password: str, new_password: str,
+                        keep_token: Optional[str] = None) -> bool:
+        """Verify the old password, store the new one, and revoke every other session."""
+        with self._get_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,))
+            row = cursor.fetchone()
+            if not row or not self.verify_password(row["password_hash"], old_password):
+                return False
+            cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?",
+                           (self.hash_password(new_password), user_id))
+            if keep_token:
+                keep_hash = hashlib.sha256(keep_token.encode("utf-8")).hexdigest()
+                cursor.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                               (user_id, keep_hash))
+            else:
+                cursor.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+            conn.commit()
+        return True
 
     def reset_password(self, username: str, new_password: str) -> bool:
         user = self.get_user_by_username(username)
@@ -223,7 +243,7 @@ class AuthManager:
         with self._get_conn() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT s.user_id, s.expires_at, u.id, u.username, u.is_admin, u.is_active, u.created_at
+                SELECT s.user_id, s.expires_at, u.id, u.username, u.nickname, u.is_admin, u.is_active, u.created_at
                 FROM sessions s
                 JOIN users u ON s.user_id = u.id
                 WHERE s.token_hash = ?
@@ -242,13 +262,7 @@ class AuthManager:
             if not row["is_active"]:
                 return None
 
-            return User(
-                id=row["id"],
-                username=row["username"],
-                is_admin=bool(row["is_admin"]),
-                is_active=bool(row["is_active"]),
-                created_at=row["created_at"]
-            )
+            return self._row_to_user(row)
 
     def revoke_session(self, token: str):
         if not token:

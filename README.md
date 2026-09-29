@@ -1,5 +1,7 @@
 # V-Studio (MiniMax H3 Video Generation Studio)
 
+首帧／首尾帧输入的实现、验证结果和部署验收说明见 [KEYFRAMES.md](deploy/KEYFRAMES.md)。支持文字、首帧＋文字、首尾帧＋文字三种任务；图片保存在数据盘，并按账号隔离。真实 GPU 的首尾帧成片验收需单独执行，不能以模拟测试替代。
+
 基于 MiniMax-H3 FL2VA 模型的 AI 视频生成服务与可视化创作工作台。
 
 专为**多人共用 GPU 服务器**深度定制：采用**分层流式卸载（Layerwise Offloading）**与**闲时自动关停（Scale-to-Zero）**架构，运行期间仅占约 18~20 GB 显存，闲置超时或手动终止时 **100% 自动释放显存（0 显存底噪）**，绝不干扰同卡其他用户计算任务。

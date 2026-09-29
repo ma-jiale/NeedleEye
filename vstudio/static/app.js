@@ -9,7 +9,13 @@ let currentLockedTaskId = null;
 let allTasksCache = [];
 let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
+let firstFrameId = null;
+let lastFrameId = null;
+let firstFrameFile = null;
+let lastFrameFile = null;
 let isSubmitting = false;
+let taskCardDismissed = false;
+let taskPollInFlight = false;
 
 // 引擎状态缓存（用于区分「模型加载中」与「正在生成」）
 let engineStatus = null;
@@ -45,17 +51,269 @@ async function checkAuth(isInitial = false) {
 }
 
 function updateAuthUI() {
-  const loginBtn = document.getElementById('header-btn-login');
-  const userInfo = document.getElementById('header-user-info');
-  const usernameText = document.getElementById('header-username-text');
+  const loginBtn = document.getElementById('sidebar-btn-login');
+  const userInfo = document.getElementById('sidebar-user-info');
 
   if (currentUser) {
     if (loginBtn) loginBtn.classList.add('hidden');
     if (userInfo) userInfo.classList.remove('hidden');
-    if (usernameText) usernameText.innerText = currentUser.username;
+    renderIdentityUI();
   } else {
     if (loginBtn) loginBtn.classList.remove('hidden');
     if (userInfo) userInfo.classList.add('hidden');
+  }
+}
+
+// ==================== 账户点阵头像与分级设置 ====================
+
+let avatarVersion = Date.now();
+
+// 未上传头像时按用户名生成稳定的黑白点阵头像（5×5 左右对称，与像素 Logo 同一视觉语言）
+function identiconSvg(seed) {
+  let hash = 2166136261;
+  for (const ch of String(seed || '')) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const nextBit = () => {
+    hash ^= hash << 13; hash >>>= 0;
+    hash ^= hash >>> 17; hash >>>= 0;
+    hash ^= hash << 5; hash >>>= 0;
+    return hash & 1;
+  };
+  let rects = '';
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 3; col++) {
+      if (nextBit()) {
+        rects += `<rect x="${col}" y="${row}" width="1" height="1"/>`;
+        if (col < 2) rects += `<rect x="${4 - col}" y="${row}" width="1" height="1"/>`;
+      }
+    }
+  }
+  return `<svg viewBox="0 0 5 5" width="100%" height="100%" shape-rendering="crispEdges" fill="#111827" aria-hidden="true" focusable="false">${rects}</svg>`;
+}
+
+function applyAvatar(imgEl, boxEl) {
+  if (!imgEl || !boxEl) return;
+  const seed = currentUser ? currentUser.username : 'guest';
+  if (currentUser && currentUser.has_avatar) {
+    imgEl.onerror = () => { imgEl.classList.add('hidden'); boxEl.classList.remove('hidden'); };
+    imgEl.src = `api/auth/avatar?v=${avatarVersion}`;
+    imgEl.classList.remove('hidden');
+    boxEl.classList.add('hidden');
+  } else {
+    boxEl.innerHTML = identiconSvg(seed);
+    boxEl.classList.remove('hidden');
+    imgEl.classList.add('hidden');
+    if (imgEl.removeAttribute) imgEl.removeAttribute('src');
+  }
+}
+
+function renderIdentityUI() {
+  if (!currentUser) return;
+  const nickname = currentUser.nickname || currentUser.username;
+  const btn = document.getElementById('sidebar-user-btn');
+  if (btn) {
+    btn.title = `${nickname} (@${currentUser.username})`;
+    btn.setAttribute('aria-label', `设置 · ${nickname}`);
+  }
+  const nick = document.getElementById('sidebar-nickname');
+  if (nick) nick.innerText = nickname;
+  const uname = document.getElementById('sidebar-handle');
+  if (uname) uname.innerText = `@${currentUser.username}`;
+  const setNick = document.getElementById('settings-nickname');
+  if (setNick) setNick.innerText = nickname;
+  const setHandle = document.getElementById('settings-username');
+  if (setHandle) setHandle.innerText = `@${currentUser.username}`;
+  applyAvatar(document.getElementById('sidebar-avatar-img'), document.getElementById('sidebar-avatar-identicon'));
+  applyAvatar(document.getElementById('settings-avatar-img'), document.getElementById('settings-avatar-identicon'));
+  applyAvatar(document.getElementById('profile-avatar-img'), document.getElementById('profile-avatar-identicon'));
+}
+
+// ---- 分级设置弹窗（设置首页 → 用户信息） ----
+
+function formatProfileDetail(detail, fallback) {
+  if (!detail) return fallback;
+  if (Array.isArray(detail)) return detail.map(d => d.msg || JSON.stringify(d)).join('；');
+  return String(detail);
+}
+
+function setProfileMsg(id, text, ok) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!text) { el.classList.add('hidden'); el.innerText = ''; return; }
+  el.innerText = text;
+  el.classList.remove('hidden');
+  el.classList.toggle('text-emerald-600', !!ok);
+  el.classList.toggle('text-red-500', !ok);
+}
+
+function showSettingsPage(page) {
+  const root = document.getElementById('settings-page-root');
+  const user = document.getElementById('settings-page-user');
+  const toUser = page === 'user';
+  if (root) root.classList.toggle('hidden', toUser);
+  if (user) user.classList.toggle('hidden', !toUser);
+  if (!toUser || !currentUser) return;
+
+  // 进入「用户信息」页时刷新表单
+  renderIdentityUI();
+  const nickInput = document.getElementById('profile-nickname');
+  if (nickInput) nickInput.value = currentUser.nickname || currentUser.username;
+  setProfileMsg('profile-nickname-msg', '');
+  setProfileMsg('profile-password-msg', '');
+  setProfileMsg('profile-avatar-msg', '');
+  for (const id of ['profile-old-password', 'profile-new-password', 'profile-confirm-password']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  const fileInput = document.getElementById('profile-avatar-input');
+  if (fileInput) fileInput.value = '';
+  const removeBtn = document.getElementById('btn-remove-avatar');
+  if (removeBtn) removeBtn.classList.toggle('hidden', !currentUser.has_avatar);
+}
+
+function openSettingsModal() {
+  const modal = document.getElementById('modal-settings');
+  if (!modal || !currentUser) return;
+  if (!modal.classList.contains('hidden')) return;
+  renderIdentityUI();
+  showSettingsPage('root');
+  modal.classList.remove('hidden');
+  beginDialog(modal);
+}
+
+function closeSettingsModal() {
+  const modal = document.getElementById('modal-settings');
+  if (modal && !modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
+}
+
+function handleSettingsOverlayClick(e) {
+  if (e.target === e.currentTarget) closeSettingsModal();
+}
+
+async function uploadAvatar(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  setProfileMsg('profile-avatar-msg', '');
+  if (file.size > 5 * 1024 * 1024) {
+    setProfileMsg('profile-avatar-msg', '头像不能超过 5MB', false);
+    input.value = '';
+    return;
+  }
+  const form = new FormData();
+  form.append('avatar', file);
+  try {
+    const res = await fetch('api/auth/avatar', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-avatar-msg', formatProfileDetail(data.detail, '上传失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, has_avatar: true };
+    avatarVersion = Date.now();
+    renderIdentityUI();
+    const removeBtn = document.getElementById('btn-remove-avatar');
+    if (removeBtn) removeBtn.classList.remove('hidden');
+    setProfileMsg('profile-avatar-msg', '头像已更新', true);
+    showToast('头像已更新', '你的新头像已生效');
+  } catch (err) {
+    setProfileMsg('profile-avatar-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    input.value = '';
+  }
+}
+
+async function removeAvatar() {
+  if (!currentUser || !currentUser.has_avatar) return;
+  setProfileMsg('profile-avatar-msg', '');
+  try {
+    const res = await fetch('api/auth/avatar', { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-avatar-msg', formatProfileDetail(data.detail, '移除失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, has_avatar: false };
+    avatarVersion = Date.now();
+    renderIdentityUI();
+    const removeBtn = document.getElementById('btn-remove-avatar');
+    if (removeBtn) removeBtn.classList.add('hidden');
+    setProfileMsg('profile-avatar-msg', '已恢复默认头像', true);
+    showToast('头像已移除', '已恢复为默认字母头像');
+  } catch (err) {
+    setProfileMsg('profile-avatar-msg', '暂时无法连接服务器，请稍后重试', false);
+  }
+}
+
+async function saveNickname() {
+  const input = document.getElementById('profile-nickname');
+  const btn = document.getElementById('btn-save-nickname');
+  if (!input || !currentUser) return;
+  const nickname = input.value.trim();
+  if (!nickname) {
+    setProfileMsg('profile-nickname-msg', '昵称不能为空', false);
+    input.focus();
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('api/auth/nickname', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-nickname-msg', formatProfileDetail(data.detail, '昵称更新失败，请重试'), false);
+      return;
+    }
+    currentUser = data.user || { ...currentUser, nickname };
+    renderIdentityUI();
+    setProfileMsg('profile-nickname-msg', '昵称已更新', true);
+    showToast('昵称已更新', `当前昵称：${currentUser.nickname}`);
+  } catch (err) {
+    setProfileMsg('profile-nickname-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function changePassword() {
+  const oldInput = document.getElementById('profile-old-password');
+  const newInput = document.getElementById('profile-new-password');
+  const confirmInput = document.getElementById('profile-confirm-password');
+  const btn = document.getElementById('btn-change-password');
+  if (!oldInput || !newInput || !confirmInput) return;
+
+  const oldPw = oldInput.value, newPw = newInput.value, confirmPw = confirmInput.value;
+  if (!oldPw) { setProfileMsg('profile-password-msg', '请输入当前密码', false); oldInput.focus(); return; }
+  if (newPw.length < 6) { setProfileMsg('profile-password-msg', '新密码至少 6 位', false); newInput.focus(); return; }
+  if (newPw !== confirmPw) { setProfileMsg('profile-password-msg', '两次输入的新密码不一致', false); confirmInput.focus(); return; }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ old_password: oldPw, new_password: newPw })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setProfileMsg('profile-password-msg', formatProfileDetail(data.detail, '密码修改失败，请重试'), false);
+      return;
+    }
+    oldInput.value = newInput.value = confirmInput.value = '';
+    setProfileMsg('profile-password-msg', '密码已修改，其他设备已退出登录', true);
+    showToast('密码修改成功', '其他设备已自动退出登录');
+  } catch (err) {
+    setProfileMsg('profile-password-msg', '暂时无法连接服务器，请稍后重试', false);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -63,6 +321,7 @@ function openLoginModal() {
   const modal = document.getElementById('modal-login');
   if (!modal) return;
 
+  if (!modal.classList.contains('hidden')) return;
   // 清除旧错误与旧密码
   const generalError = document.getElementById('login-error-general');
   if (generalError) {
@@ -73,17 +332,21 @@ function openLoginModal() {
   if (pwdInput) pwdInput.value = '';
 
   modal.classList.remove('hidden');
+  beginDialog(modal);
 
   // 键盘自动聚焦用户名
   setTimeout(() => {
     const userInput = document.getElementById('login-username');
-    if (userInput) userInput.focus();
+    if (userInput && !modal.classList.contains('hidden')) userInput.focus();
   }, 100);
 }
 
 function closeLoginModal() {
   const modal = document.getElementById('modal-login');
-  if (modal) modal.classList.add('hidden');
+  if (modal && !modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
   hasDismissedLogin = true;
 
   // 清理密码框避免内存泄露
@@ -92,7 +355,7 @@ function closeLoginModal() {
 }
 
 function handleLoginOverlayClick(e) {
-  closeLoginModal();
+  if (e.target === e.currentTarget) closeLoginModal();
 }
 
 function togglePasswordVisibility() {
@@ -166,6 +429,8 @@ async function handleLoginSubmit(e) {
 }
 
 async function handleLogout() {
+  if (isSubmitting) return;
+  closeSettingsModal();
   if (!confirm('确定要退出登录吗？退出后将清除页面中的私人作品展示。')) return;
 
   try {
@@ -176,6 +441,10 @@ async function handleLogout() {
   updateAuthUI();
   allTasksCache = [];
   currentLockedTaskId = null;
+
+  removeImage('last');
+  removeImage('first');
+  showMediaMessage('');
 
   // 清空页面中的私人任务卡与列表
   dismissTaskCard();
@@ -188,6 +457,8 @@ async function handleLogout() {
 // ==================== 2. 路由切换 ====================
 
 function switchNav(target) {
+  closeMobileNav();
+  if (target !== 'create') document.getElementById('task-video-player')?.pause();
   // 未登录时点击「队列」或「作品」，引导登录
   if ((target === 'queue' || target === 'history') && !currentUser) {
     openLoginModal();
@@ -239,53 +510,87 @@ function switchNav(target) {
 // ==================== 3. 素材自驱动插槽交互 ====================
 
 function triggerPickImage(type) {
+  if (isSubmitting) return;
   const input = document.getElementById(`file-${type}-input`);
   if (input) input.click();
 }
 
 function onImageSelected(event, type) {
+  if (isSubmitting) return;
   const file = event.target.files[0];
   if (!file) return;
-
-  if (file.size > 15 * 1024 * 1024) {
-    alert('图片大小超出 15MB 限制，请上传压缩后的图片。');
+  if (file.size > 15 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    showMediaMessage('请选择 15MB 以内的 PNG、JPEG 或 WebP 图片');
+    event.target.value = '';
     return;
   }
+  const url = URL.createObjectURL(file);
+  if (type === 'first') {
+    if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
+    firstFrameDataUrl = url;
+    firstFrameFile = file;
+    firstFrameId = null;
+  } else {
+    if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
+    lastFrameDataUrl = url;
+    lastFrameFile = file;
+    lastFrameId = null;
+  }
+  showMediaMessage('');
+  renderFramePreviews();
+}
 
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const dataUrl = e.target.result;
-    if (type === 'first') {
-      firstFrameDataUrl = dataUrl;
-      document.getElementById('thumb-first-img').src = dataUrl;
-      document.getElementById('thumb-first-box').classList.remove('hidden');
-      document.getElementById('btn-add-initial-image').classList.add('hidden');
-      document.getElementById('thumbnails-strip').classList.remove('hidden');
-      document.getElementById('input-prompt').placeholder = '描述希望画面如何运动、镜头如何变化。';
-    } else {
-      lastFrameDataUrl = dataUrl;
-      document.getElementById('thumb-last-img').src = dataUrl;
-      document.getElementById('thumb-last-box').classList.remove('hidden');
-      document.getElementById('slot-add-last').classList.add('hidden');
-    }
-    validateMediaState();
-  };
-  reader.readAsDataURL(file);
+function showMediaMessage(message) {
+  const el = document.getElementById('media-upload-status');
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function renderFramePreviews() {
+  document.getElementById('media-fit-hint').classList.toggle('hidden', !firstFrameDataUrl && !lastFrameDataUrl);
+  for (const [type, url] of [['first', firstFrameDataUrl], ['last', lastFrameDataUrl]]) {
+    document.getElementById(`thumb-${type}-img`).src = url || '';
+    document.getElementById(`thumb-${type}-box`).classList.toggle('hidden', !url);
+  }
+  document.getElementById('slot-add-last').classList.toggle('hidden', !!lastFrameDataUrl || !firstFrameDataUrl);
+  validateMediaState();
+}
+
+async function uploadFrame(file) {
+  const response = await fetch('api/images', {
+    method: 'POST', headers: {'Content-Type': file.type}, body: file
+  });
+  if (response.status === 401) {
+    currentUser = null;
+    updateAuthUI();
+    openLoginModal();
+    throw new Error('请登录后重新提交，图片仍保留在输入框中');
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || '图片上传失败');
+  return result.image_id;
 }
 
 function removeImage(type) {
+  if (isSubmitting) return;
   if (type === 'first') {
+    if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
     firstFrameDataUrl = null;
+    firstFrameFile = null;
+    firstFrameId = null;
     document.getElementById('file-first-input').value = '';
     document.getElementById('thumb-first-box').classList.add('hidden');
   } else {
+    if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
     lastFrameDataUrl = null;
+    lastFrameFile = null;
+    lastFrameId = null;
     document.getElementById('file-last-input').value = '';
     document.getElementById('thumb-last-box').classList.add('hidden');
     document.getElementById('slot-add-last').classList.remove('hidden');
   }
 
-  validateMediaState();
+  renderFramePreviews();
 }
 
 function validateMediaState() {
@@ -296,6 +601,7 @@ function validateMediaState() {
 
   // 若移除了首帧，但仍留有尾帧 -> 异常阻断态
   if (!firstFrameDataUrl && lastFrameDataUrl) {
+    initialBtn.classList.remove('hidden');
     errorMsg.classList.remove('hidden');
     submitBtn.disabled = true;
     return false;
@@ -313,7 +619,8 @@ function validateMediaState() {
     strip.classList.remove('hidden');
   }
 
-  submitBtn.disabled = false;
+  submitBtn.disabled = isSubmitting;
+  if (firstFrameDataUrl) document.getElementById('input-prompt').placeholder = '描述希望画面如何运动、镜头如何变化。';
   return true;
 }
 
@@ -372,6 +679,19 @@ async function submitCreation() {
   };
 
   try {
+    const owner = currentUser.username;
+    if (firstFrameFile && !firstFrameId) {
+      showMediaMessage('正在上传首帧…');
+      firstFrameId = await uploadFrame(firstFrameFile);
+    }
+    if (lastFrameFile && !lastFrameId) {
+      showMediaMessage('正在上传尾帧…');
+      lastFrameId = await uploadFrame(lastFrameFile);
+    }
+    if (!currentUser || currentUser.username !== owner) throw new Error('账号已改变，请重新选择图片');
+    payload.first_frame_id = firstFrameId;
+    payload.last_frame_id = lastFrameId;
+    showMediaMessage('');
     const res = await fetch('api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -390,7 +710,7 @@ async function submitCreation() {
       const detail = Array.isArray(err.detail)
         ? err.detail.map(d => d.msg || JSON.stringify(d)).join('；')
         : (err.detail || '未知错误');
-      alert(`提交未成功: ${detail}`);
+      showMediaMessage(`提交未成功：${detail}`);
       return;
     }
 
@@ -404,42 +724,24 @@ async function submitCreation() {
     maybeShowNotifyOptin();
 
   } catch (err) {
-    alert(`网络连接异常: ${err}`);
+    showMediaMessage(err.message || '提交失败，请稍后重试');
   } finally {
     isSubmitting = false;
-    btn.disabled = false;
+    validateMediaState();
   }
 }
 
 // ==================== 6. 单任务卡生命周期承接 ====================
 
 function showTaskCard(task) {
-  const card = document.getElementById('unified-task-card');
-  card.classList.remove('hidden');
-
-  document.getElementById('task-prompt-snippet').innerText = task.prompt;
-  document.getElementById('task-progress-box').classList.remove('hidden');
-  document.getElementById('task-player-box').classList.add('hidden');
-  document.getElementById('task-error-box').classList.add('hidden');
-  document.getElementById('task-stage-icon').innerText = '⏳';
-  document.getElementById('task-stage-text').innerText = '任务已进入队列...';
+  taskCardDismissed = false;
+  if (!allTasksCache.some(t => t.task_id === task.task_id)) allTasksCache.unshift(task);
+  updateLockedTaskCard(task, allTasksCache.filter(t => ['QUEUED', 'PROCESSING'].includes(t.status)));
+  document.getElementById('unified-task-card').scrollIntoView({behavior: 'smooth', block: 'nearest'});
 }
 
 async function cancelCurrentTask() {
-  if (!currentLockedTaskId) return;
-  if (!confirm('确定要取消此生成任务吗？')) return;
-
-  try {
-    const res = await fetch(`api/tasks/${currentLockedTaskId}/cancel`, { method: 'POST' });
-    if (res.ok) {
-      await pollTasks();
-    } else {
-      const err = await res.json();
-      alert(`取消失败: ${err.detail || '未知错误'}`);
-    }
-  } catch (err) {
-    alert(`操作异常: ${err}`);
-  }
+  if (currentLockedTaskId) await cancelTask(currentLockedTaskId);
 }
 
 async function retryCurrentTask() {
@@ -447,12 +749,14 @@ async function retryCurrentTask() {
   const task = allTasksCache.find(t => t.task_id === currentLockedTaskId);
   if (!task) return;
 
-  document.getElementById('input-prompt').value = task.prompt;
+  recreateFromTask(task.task_id);
   submitCreation();
 }
 
 function dismissTaskCard() {
   stopActiveTaskTimer();
+  document.getElementById('task-video-player')?.pause();
+  taskCardDismissed = true;
   const card = document.getElementById('unified-task-card');
   if (card) card.classList.add('hidden');
   currentLockedTaskId = null;
@@ -468,7 +772,16 @@ function recreateFromTask(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
   if (!task) return;
 
+  if (isSubmitting) return;
   switchNav('create');
+  firstFrameFile = lastFrameFile = null;
+  if (firstFrameDataUrl) URL.revokeObjectURL(firstFrameDataUrl);
+  if (lastFrameDataUrl) URL.revokeObjectURL(lastFrameDataUrl);
+  firstFrameId = task.first_frame_id || null;
+  lastFrameId = task.last_frame_id || null;
+  firstFrameDataUrl = firstFrameId ? `api/images/${firstFrameId}` : null;
+  lastFrameDataUrl = lastFrameId ? `api/images/${lastFrameId}` : null;
+  renderFramePreviews();
   document.getElementById('input-prompt').value = task.prompt;
   document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
   const durSelect = document.getElementById('param-duration');
@@ -477,17 +790,20 @@ function recreateFromTask(taskId) {
   if (resSelect) resSelect.value = String(task.short_edge || 768);
   
   closeDetailModal();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.getElementById('workspace-scroll').scrollTo({ top: 0, behavior: 'smooth' });
   document.getElementById('input-prompt').focus();
 }
 
 // ==================== 7. 后台轮询与状态机更新 ====================
 
 async function pollTasks() {
-  if (!currentUser) return;
+  if (!currentUser || taskPollInFlight) return;
+  taskPollInFlight = true;
+  const owner = currentUser.username;
 
   try {
-    const res = await fetch('api/tasks');
+    const res = await fetch('api/tasks', {signal: AbortSignal.timeout(15000)});
+    if (!currentUser || currentUser.username !== owner) return;
     if (res.status === 401) {
       currentUser = null;
       updateAuthUI();
@@ -502,6 +818,7 @@ async function pollTasks() {
     document.getElementById('connection-warning').classList.add('hidden');
 
     const tasks = await res.json();
+    if (!currentUser || currentUser.username !== owner) return;
     allTasksCache = tasks;
 
     // 终态跃迁检测：仅通知「本页面亲眼见过排队/运行中」的任务，刷新页面不补发历史通知
@@ -525,7 +842,8 @@ async function pollTasks() {
       Object.keys(trackedTaskStates).forEach(id => { if (!liveIds.has(id)) delete trackedTaskStates[id]; });
     }
 
-    const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+    const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING')
+      .sort((a, b) => (a.status === 'PROCESSING' ? 0 : 1) - (b.status === 'PROCESSING' ? 0 : 1) || a.created_at - b.created_at);
     const completed = tasks.filter(t => t.status === 'COMPLETED');
 
     // 侧栏队列角标（仅在有待处理时显示）
@@ -538,7 +856,7 @@ async function pollTasks() {
     }
 
     // 自动恢复最近正在查看的任务
-    if (!currentLockedTaskId) {
+    if (!currentLockedTaskId && !taskCardDismissed) {
       try {
         const saved = localStorage.getItem('vstudio_active_task');
         if (saved && tasks.some(t => t.task_id === saved)) {
@@ -548,7 +866,7 @@ async function pollTasks() {
     }
 
     // 如果还没有锁定任务，且当前有进行中任务，默认绑定最早的一个
-    if (!currentLockedTaskId && pending.length > 0) {
+    if (!currentLockedTaskId && !taskCardDismissed && pending.length > 0) {
       currentLockedTaskId = pending[0].task_id;
     }
 
@@ -566,7 +884,9 @@ async function pollTasks() {
     renderHistoryPage(completed);
 
   } catch (err) {
-    document.getElementById('connection-warning').classList.remove('hidden');
+    if (currentUser && currentUser.username === owner) document.getElementById('connection-warning').classList.remove('hidden');
+  } finally {
+    taskPollInFlight = false;
   }
 }
 
@@ -607,7 +927,7 @@ function updateTaskElapsedText() {
     const queueElapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
     const timeStr = formatDuration(queueElapsed);
     if (queueIndex > 0) {
-      statusText.innerText = `排队中 (前面还有 ${queueIndex} 个) · 已等待 ${timeStr}`;
+      statusText.innerText = `你的第 ${queueIndex + 1} 个待处理任务 · 已等待 ${timeStr}`;
     } else {
       statusText.innerText = `排队中 · 已等待 ${timeStr}`;
     }
@@ -647,11 +967,11 @@ function updateTaskElapsedText() {
  */
 function computeLoadProgress(elapsedSeconds) {
   if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
-    return { pct: '100', eta: '加载耗时较长，属正常' };
+    return { pct: '95', eta: '已超过参考时间，仍在等待模型就绪' };
   }
   return {
-    pct: (elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
-    eta: elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7 ? '接近 30 分钟，属正常' : '预计 20~30 分钟'
+    pct: Math.min(95, elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
+    eta: '参考耗时 20–30 分钟，非实时加载进度'
   };
 }
 
@@ -824,6 +1144,9 @@ function updateLockedTaskCard(task, pendingTasks) {
 function renderRecentWorks(tasks) {
   const container = document.getElementById('recent-works-grid');
   if (!container) return;
+  const signature = JSON.stringify(tasks);
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
 
   if (tasks.length === 0) {
     container.innerHTML = `
@@ -839,7 +1162,7 @@ function renderRecentWorks(tasks) {
     return `
       <div onclick="openDetailModal('${t.task_id}')" class="bg-white rounded-2xl border border-gray-200/90 overflow-hidden card-shadow-hover transition cursor-pointer flex flex-col justify-between group">
         <div class="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play()" onmouseout="this.pause()"></video>
+          <video src="api/tasks/${t.task_id}/video" preload="metadata" class="w-full h-full object-cover" muted onmouseover="this.play().catch(() => {})" onmouseout="this.pause()"></video>
           <span class="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-mono px-2 py-0.5 rounded-full">
             ${t.duration_seconds || 4}s
           </span>
@@ -859,6 +1182,9 @@ function renderRecentWorks(tasks) {
 function renderHistoryPage(tasks) {
   const container = document.getElementById('history-page-grid');
   if (!container) return;
+  const signature = JSON.stringify(tasks);
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
 
   if (tasks.length === 0) {
     container.innerHTML = '<div class="col-span-3 text-center py-16 text-gray-400 text-xs">生成的视频会保存在这里。</div>';
@@ -917,12 +1243,12 @@ function renderQueuePage(pending, finishedOrFailed) {
           <div class="space-y-0.5 min-w-0">
             <div class="flex items-center space-x-2 text-xs">
               <span class="font-medium ${isProcessing ? 'text-blue-600' : 'text-gray-500'}">
-                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`} · ${timeLabel}
+                ${isProcessing ? (engineStatus?.state === 'STARTING' ? '准备生成' : '正在生成') : `你的待处理任务 #${idx + 1}`} · ${timeLabel}
               </span>
               <span class="text-gray-300">｜</span>
               <span class="text-gray-400 font-mono text-[11px]">${t.aspect_ratio || '16:9'}</span>
             </div>
-            <p class="text-xs text-gray-800 font-medium line-clamp-1 truncate max-w-lg">${escapeHtml(t.prompt)}</p>
+            <button type="button" onclick="viewQueuedTask('${t.task_id}')" title="查看任务" class="text-left text-xs text-gray-800 hover:underline font-medium line-clamp-1 truncate max-w-lg">${escapeHtml(t.prompt)}</button>
           </div>
         </div>
         <button onclick="cancelTask('${t.task_id}')" class="text-xs text-gray-400 hover:text-red-500 border border-gray-200 hover:border-red-200 px-3 py-1.5 rounded-full transition flex-shrink-0 ml-3">
@@ -941,7 +1267,7 @@ function renderQueuePage(pending, finishedOrFailed) {
     }
     html += `
       <div class="bg-white/70 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-70">
-        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
+        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? escapeHtml(t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
         <button onclick="recreateFromTask('${t.task_id}')" class="text-gray-500 hover:text-black">再次创作</button>
       </div>
     `;
@@ -951,6 +1277,15 @@ function renderQueuePage(pending, finishedOrFailed) {
 }
 
 // ==================== 9. 详情弹层与播放 ====================
+
+function viewQueuedTask(taskId) {
+  const task = allTasksCache.find(t => t.task_id === taskId);
+  if (!task) return;
+  currentLockedTaskId = taskId;
+  try { localStorage.setItem('vstudio_active_task', taskId); } catch(e) {}
+  switchNav('create');
+  showTaskCard(task);
+}
 
 function openDetailModal(taskId) {
   const task = allTasksCache.find(t => t.task_id === taskId);
@@ -984,34 +1319,51 @@ function openDetailModal(taskId) {
   recreateBtn.onclick = () => recreateFromTask(task.task_id);
 
   deleteBtn.onclick = async () => {
-    if (!confirm('确定要删除该作品吗？')) return;
+    if (deleteBtn.disabled || !confirm('确定要删除该作品吗？')) return;
+    deleteBtn.disabled = true;
     try {
       const res = await fetch(`api/tasks/${task.task_id}`, { method: 'DELETE' });
       if (res.ok) {
         closeDetailModal();
+        if (currentLockedTaskId === task.task_id) dismissTaskCard();
         await pollTasks();
+      } else {
+        const error = await res.json();
+        throw new Error(error.detail || '删除失败');
       }
-    } catch(e) {}
+    } catch(e) { showToast('删除未成功', e.message); }
+    finally { deleteBtn.disabled = false; }
   };
 
+  document.getElementById('task-video-player')?.pause();
   modal.classList.remove('hidden');
+  beginDialog(modal);
 }
 
 function closeDetailModal() {
   const modal = document.getElementById('modal-video-detail');
   const player = document.getElementById('modal-detail-player');
   if (player) player.pause();
-  modal.classList.add('hidden');
+  if (!modal.classList.contains('hidden')) {
+    modal.classList.add('hidden');
+    endDialog(modal);
+  }
 }
 
+const cancellingTasks = new Set();
 async function cancelTask(taskId) {
-  if (!confirm(`确定要取消此任务吗？`)) return;
+  if (cancellingTasks.has(taskId) || !confirm('确定要取消此任务吗？')) return;
+  cancellingTasks.add(taskId);
   try {
-    const res = await fetch(`api/tasks/${taskId}/cancel`, { method: 'POST' });
-    if (res.ok) {
-      await pollTasks();
+    const res = await fetch(`api/tasks/${taskId}/cancel`, {method: 'POST'});
+    if (!res.ok) {
+      const error = await res.json();
+      throw new Error(error.detail || '取消失败，请稍后重试');
     }
-  } catch (err) {}
+    showToast('任务已取消', '');
+    await pollTasks();
+  } catch (err) { showToast('取消未成功', err.message); }
+  finally { cancellingTasks.delete(taskId); }
 }
 
 // ==================== 10. 工具与快捷键 ====================
@@ -1033,12 +1385,17 @@ function escapeHtml(str) {
 
 // 快捷键支持
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' &&
+      e.target.id === 'input-prompt' && !e.isComposing && !activeDialog()) {
+    e.preventDefault();
     submitCreation();
   }
   if (e.key === 'Escape') {
-    closeLoginModal();
-    closeDetailModal();
+    const dialog = activeDialog();
+    if (dialog?.id === 'modal-login') closeLoginModal();
+    else if (dialog?.id === 'modal-settings') closeSettingsModal();
+    else if (dialog) closeDetailModal();
+    closeMobileNav();
   }
 });
 
@@ -1343,3 +1700,43 @@ async function unloadModelManually() {
     showToast('弹出请求失败', '无法连接服务器');
   }
 }
+
+// Dialog focus and scroll management shared by login, settings and video details.
+function activeDialog() {
+  return ['modal-login', 'modal-settings', 'modal-video-detail'].map(id => document.getElementById(id))
+    .find(el => el && !el.classList.contains('hidden'));
+}
+function beginDialog(modal) {
+  modal._returnFocus = document.activeElement;
+  document.getElementById('workspace-scroll').style.overflowY = 'hidden';
+  modal.querySelector('input, button, [tabindex="0"]')?.focus();
+}
+function endDialog(modal) {
+  if (!activeDialog()) document.getElementById('workspace-scroll').style.overflowY = '';
+  modal._returnFocus?.focus();
+}
+document.addEventListener('keydown', event => {
+  const modal = activeDialog();
+  if (event.key !== 'Tab' || !modal) return;
+  const controls = [...modal.querySelectorAll('button, input, a[href], video[controls], [tabindex="0"]')]
+    .filter(el => !el.disabled && el.getClientRects().length);
+  if (!controls.length) return;
+  const first = controls[0], last = controls[controls.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+    event.preventDefault(); last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+    event.preventDefault(); first.focus();
+  }
+});
+function closeMobileNav() {
+  document.getElementById('sidebar').classList.remove('mobile-open');
+  document.getElementById('sidebar-backdrop').classList.add('hidden');
+  document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', 'false');
+}
+document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+  const sidebar = document.getElementById('sidebar');
+  const opening = !sidebar.classList.contains('mobile-open');
+  sidebar.classList.toggle('mobile-open', opening);
+  document.getElementById('sidebar-backdrop').classList.toggle('hidden', !opening);
+  document.getElementById('mobile-menu-btn').setAttribute('aria-expanded', String(opening));
+});
