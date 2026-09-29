@@ -24,7 +24,7 @@ engine_manager = EngineManager(task_queue=task_queue)
 
 # Pre-seed admin user if database is empty
 if not auth_manager.list_users():
-    default_pw = os.getenv("VSTUDIO_ADMIN_PASSWORD", "vstudio2026")
+    default_pw = os.getenv("VSTUDIO_ADMIN_PASSWORD", "majiale")
     admin_user = auth_manager.create_user("majiale", default_pw, is_admin=True)
 
 # Pre-populate already generated sample if not present
@@ -160,6 +160,23 @@ async def config_engine(req: TimeoutConfigReq, current_user: User = Depends(get_
         raise HTTPException(status_code=403, detail="仅管理员可更改配置")
     engine_manager.set_idle_timeout(req.timeout_seconds)
     return {"message": f"Idle timeout updated to {req.timeout_seconds}s", "status": engine_manager.get_status()}
+
+@app.post("/api/engine/load")
+async def load_engine(current_user: User = Depends(get_current_user)):
+    """Manually load the model without submitting a task (LM Studio style)."""
+    asyncio.create_task(engine_manager.ensure_model_loaded())
+    return {"message": "模型开始装入（不提交任何任务）", "status": engine_manager.get_status()}
+
+@app.post("/api/engine/unload")
+async def unload_engine(current_user: User = Depends(get_current_user)):
+    """Manually eject the model to release VRAM. Refused while tasks are pending."""
+    active = [t for t in task_queue.list_all()
+              if t.status in (TaskStatus.QUEUED, TaskStatus.PROCESSING)]
+    if active:
+        raise HTTPException(status_code=409,
+                            detail=f"队列中有 {len(active)} 个任务，不能弹出模型；请先等待完成或取消任务")
+    await engine_manager.unload_model()
+    return {"message": "模型已弹出，显存已释放", "status": engine_manager.get_status()}
 
 # Task API Routes
 

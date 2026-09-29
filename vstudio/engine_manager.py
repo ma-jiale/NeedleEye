@@ -38,9 +38,21 @@ class EngineManager:
         self._shutdown_event = asyncio.Event()
         self.runtime = ResidentRuntime()
         self._resident_request = None
+        self._gpu_cache: Optional[Dict] = None
+        self._gpu_cache_ts: float = 0.0
+        # Manual load (LM Studio style): keep the idle monitor from clobbering
+        # the STARTING state while a warmup is in flight.
+        self._warming: bool = False
+        self.last_model_error: Optional[str] = None
 
     def get_gpu_telemetry(self) -> Dict:
-        """Query real-time GPU statistics via nvidia-smi. Return available=False on failure."""
+        """Query real-time GPU statistics via nvidia-smi. Return available=False on failure.
+
+        Cached for a few seconds so UI polling does not spawn a subprocess per request.
+        """
+        now = time.monotonic()
+        if self._gpu_cache is not None and now - self._gpu_cache_ts < 3.0:
+            return dict(self._gpu_cache)
         try:
             cmd = [
                 "nvidia-smi",
@@ -50,7 +62,7 @@ class EngineManager:
             output = subprocess.check_output(cmd, text=True, timeout=3).strip()
             parts = [p.strip() for p in output.split(",")]
             if len(parts) >= 7:
-                return {
+                result = {
                     "available": True,
                     "name": parts[0],
                     "total_mb": parts[1],
@@ -60,6 +72,9 @@ class EngineManager:
                     "temp_c": parts[5],
                     "power_w": parts[6],
                 }
+                self._gpu_cache = result
+                self._gpu_cache_ts = now
+                return dict(result)
         except Exception as e:
             logger.debug(f"GPU telemetry query failed: {e}")
         return {
@@ -79,6 +94,9 @@ class EngineManager:
             "idle_timeout_seconds": self.idle_timeout,
             "idle_elapsed_seconds": idle_elapsed,
             "idle_remaining_seconds": idle_remaining,
+            "model_alive": self.runtime.alive,
+            "loading_started_at": self.runtime.loading_started_at,
+            "model_error": self.last_model_error,
             "gpu": self.get_gpu_telemetry(),
         }
 
@@ -118,7 +136,7 @@ class EngineManager:
                 if settings.engine_mode == 'server' and not settings.mock_mode:
                     await self.runtime.release_if_idle(self.idle_timeout, lambda:
                         not self._is_busy and not self.current_task_id and not self.queue.get_pending())
-                    if not self._is_busy:
+                    if not self._is_busy and not self._warming:
                         self.state = EngineState.READY if self.runtime.alive else EngineState.IDLE
                     continue
                 if self.state == EngineState.IDLE and not self._is_busy:
@@ -386,6 +404,46 @@ class EngineManager:
             return True
 
         return False
+
+    async def ensure_model_loaded(self):
+        """Manual model load (UI eject/load control). Loads the server without a job.
+
+        Idle auto-release still applies afterwards: warmup only refreshes last_used.
+        """
+        if self._is_busy:
+            # A job already owns the model lifecycle; let it drive the state.
+            return
+        self._warming = True
+        self.state = EngineState.STARTING
+        self.last_activity_time = time.time()
+        self.last_model_error = None
+        try:
+            await self.runtime.warmup()
+        except Exception as exc:
+            self.last_model_error = str(exc)
+            logger.error(f"Manual model load failed: {exc}", exc_info=True)
+            if not self._is_busy:
+                self.state = EngineState.IDLE
+        finally:
+            self._warming = False
+        # A job may have started while we held the lock; never downgrade BUSY.
+        if not self._is_busy:
+            self.state = EngineState.READY if self.runtime.alive else EngineState.IDLE
+
+    async def unload_model(self):
+        """Manual eject (UI control): release the resident server and its VRAM.
+
+        The API refuses this while any task is queued or running, so a job is
+        never killed here; stop_engine()/cancel paths own that case.
+        """
+        self.state = EngineState.STOPPING
+        self.last_model_error = None
+        try:
+            await self.runtime.close()
+        finally:
+            if not self._is_busy and not self._warming:
+                self.state = EngineState.IDLE
+                self.last_activity_time = time.time()
 
     async def stop_engine(self):
         """P0-2: Terminate currently running task process group only. No user-wide pkill."""

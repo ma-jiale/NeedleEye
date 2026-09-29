@@ -16,6 +16,8 @@ class ResidentRuntime:
         self.process = None
         self.lock = asyncio.Lock()
         self.last_used = time.monotonic()
+        # Epoch seconds when the serve process began loading; None when not loading/loaded.
+        self.loading_started_at = None
         self._pump = None
         self._log = None
 
@@ -65,6 +67,7 @@ class ResidentRuntime:
             self.process = await asyncio.create_subprocess_exec(
                 *self.command(), env=self.environment(), start_new_session=True,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            self.loading_started_at = time.time()
             self._pump = asyncio.create_task(self._copy_logs(self.process.stdout))
         deadline = time.monotonic() + settings.model_start_timeout_seconds
         while time.monotonic() < deadline:
@@ -78,6 +81,20 @@ class ResidentRuntime:
                 pass
             await asyncio.sleep(2)
         raise TimeoutError('模型加载超时')
+
+    async def warmup(self):
+        """Load the resident server without submitting a job (manual model load from the UI)."""
+        async with self.lock:
+            try:
+                async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{settings.engine_port}',
+                                             trust_env=False, timeout=30) as client:
+                    await self._ensure_ready(client)
+            except BaseException:
+                # Same contract as generate(): never leave a half-started server behind.
+                await self._close()
+                raise
+            finally:
+                self.last_used = time.monotonic()
 
     async def generate(self, task, output, log, ready):
         async with self.lock:
@@ -152,6 +169,7 @@ class ResidentRuntime:
             await asyncio.gather(self._pump, return_exceptions=True)
         self._pump = None
         self.process = None
+        self.loading_started_at = None
 
     async def close(self):
         async with self.lock:

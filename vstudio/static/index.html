@@ -197,9 +197,47 @@
             
             <!-- Left Minimal Parameters -->
             <div class="flex items-center space-x-3 text-xs text-gray-600 font-medium">
-              <!-- Model Name Label (轻量纯文本) -->
-              <span class="text-gray-700">MiniMax H3</span>
-              
+              <!-- Model Loader Control (LM Studio 风格：常驻装入/弹出实体入口) -->
+              <div class="relative">
+                <button id="model-control-btn" onclick="toggleModelPanel(event)" title="模型装入与弹出"
+                  class="flex items-center space-x-1.5 px-2 py-1 -ml-2 rounded-lg hover:bg-gray-100 transition">
+                  <span id="model-status-dot" class="w-2 h-2 rounded-full bg-gray-300 flex-shrink-0 transition-colors"></span>
+                  <span class="text-gray-700">MiniMax H3</span>
+                  <span id="model-state-label" class="text-[10px] text-gray-400 font-medium">未装入</span>
+                  <span class="text-[10px] text-gray-300">▾</span>
+                </button>
+
+                <div id="model-panel" class="hidden absolute left-0 top-full mt-2 w-80 z-40 bg-white rounded-2xl border border-gray-200 shadow-lg p-4 space-y-3 text-left">
+                  <div class="flex items-start justify-between">
+                    <div>
+                      <p class="text-xs font-bold text-gray-900">MiniMax-H3 FL2VA</p>
+                      <p class="text-[10px] text-gray-400 mt-0.5">134 GB · 分层流式卸载 · 单卡</p>
+                    </div>
+                    <span id="panel-state-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 font-medium flex-shrink-0">未装入</span>
+                  </div>
+
+                  <!-- 装入进度（按 20~30 分钟估算，不伪造真实百分比） -->
+                  <div id="panel-load-progress" class="hidden">
+                    <div class="h-1 w-full rounded-full bg-gray-200/80 overflow-hidden">
+                      <div id="panel-load-progress-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-blue-400 to-indigo-500 transition-all duration-700 ease-out"></div>
+                    </div>
+                    <div class="flex justify-between text-[10px] text-gray-400 mt-1">
+                      <span>装入中</span>
+                      <span id="panel-load-eta">预计 20~30 分钟</span>
+                    </div>
+                  </div>
+
+                  <p id="panel-state-detail" class="text-[11px] text-gray-500 leading-relaxed">模型未装入。提交任务会自动装入，也可手动装入。</p>
+
+                  <div class="flex items-center space-x-2 pt-0.5">
+                    <button id="btn-model-load" onclick="loadModelManually()" class="flex-1 py-1.5 rounded-full bg-black text-white text-[11px] font-semibold hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed transition">装入模型</button>
+                    <button id="btn-model-unload" onclick="unloadModelManually()" class="flex-1 py-1.5 rounded-full bg-white border border-gray-200 text-gray-700 text-[11px] font-semibold hover:border-gray-300 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition">弹出模型</button>
+                  </div>
+
+                  <p class="text-[10px] text-gray-300 leading-relaxed">无任务时空闲 30 分钟自动弹出，绝不长期占用共用显卡。</p>
+                </div>
+              </div>
+
               <span class="text-gray-300">|</span>
 
               <!-- Aspect Ratio Selector (带小比例图标) -->
@@ -208,14 +246,39 @@
                   <option value="16:9" selected>16:9 横屏</option>
                   <option value="9:16">9:16 竖屏</option>
                   <option value="1:1">1:1 方形</option>
+                  <option value="21:9">21:9 宽银幕</option>
+                  <option value="4:3">4:3 经典</option>
+                  <option value="3:4">3:4 竖版</option>
                 </select>
                 <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
               </div>
 
               <span class="text-gray-300">|</span>
 
-              <!-- Duration (当前单选固定 4 秒) -->
-              <span class="text-gray-600">4 秒</span>
+              <!-- Duration (模型硬区间 4~15 秒) -->
+              <div class="relative">
+                <select id="param-duration" class="appearance-none bg-transparent hover:text-gray-950 font-medium pr-4 focus:outline-none cursor-pointer">
+                  <option value="4" selected>4 秒</option>
+                  <option value="6">6 秒</option>
+                  <option value="8">8 秒</option>
+                  <option value="10">10 秒</option>
+                  <option value="12">12 秒</option>
+                  <option value="15">15 秒</option>
+                </select>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
+              </div>
+
+              <span class="text-gray-300">|</span>
+
+              <!-- Resolution (短边像素，768 为验证值且是像素预算上限) -->
+              <div class="relative">
+                <select id="param-resolution" class="appearance-none bg-transparent hover:text-gray-950 font-medium pr-4 focus:outline-none cursor-pointer">
+                  <option value="768" selected>768P</option>
+                  <option value="640">640P</option>
+                  <option value="512">512P</option>
+                </select>
+                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center text-gray-400 text-[10px]">▾</div>
+              </div>
             </div>
 
             <!-- Right Circular Up-Arrow Button -->
@@ -264,11 +327,11 @@
             <span id="task-meta-tags" class="text-xs text-gray-400 font-normal ml-2 select-none inline-flex items-center space-x-1 align-baseline">
               <span>MiniMax H3</span>
               <span>｜</span>
-              <span>4s</span>
+              <span id="task-duration-badge">4s</span>
               <span>｜</span>
               <span id="task-aspect-badge">16:9</span>
               <span>｜</span>
-              <span>720P</span>
+              <span id="task-resolution-badge">768P</span>
             </span>
           </div>
 
@@ -294,6 +357,17 @@
               </div>
             </div>
 
+          </div>
+
+          <!-- Model Loading Progress (加载阶段估算进度，不伪造真实百分比) -->
+          <div id="task-load-progress" class="hidden w-full max-w-2xl pt-3 px-0.5">
+            <div class="h-1 w-full rounded-full bg-gray-200/80 overflow-hidden">
+              <div id="task-load-progress-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-blue-400 to-indigo-500 transition-all duration-700 ease-out"></div>
+            </div>
+            <div class="flex justify-between items-center text-[10px] text-gray-400 mt-1.5">
+              <span id="task-load-progress-label">模型加载中 · 可以先去做别的，完成会通知你</span>
+              <span id="task-load-progress-eta" class="flex-shrink-0 ml-3">预计 20~30 分钟</span>
+            </div>
           </div>
 
           <!-- Bottom Status Line (即梦AI完全一致：⏱ 预计等待 XX，优先处理中...   取消生成) -->
@@ -338,6 +412,15 @@
 
           </div>
 
+        </div>
+
+        <!-- Notification Opt-in (提交任务后一次性询问，绝不进站就弹权限) -->
+        <div id="notify-optin" class="hidden w-full max-w-3xl mt-3 flex items-center justify-between bg-blue-50/70 border border-blue-100 rounded-2xl px-4 py-2.5">
+          <span class="text-xs text-gray-600">任务已提交。允许通知，模型加载完成和视频完成时我会叫你，期间你可以去做别的事。</span>
+          <div class="flex items-center space-x-2 flex-shrink-0 ml-4">
+            <button onclick="enableNotifications()" class="px-3 py-1 rounded-full bg-black text-white text-[11px] font-medium hover:bg-neutral-800 transition">好呀</button>
+            <button onclick="dismissNotifyOptin()" class="px-2.5 py-1 text-[11px] text-gray-400 hover:text-gray-600 transition">不用了</button>
+          </div>
         </div>
 
         <!-- ==================== Recent Works (最近作品) ==================== -->
@@ -491,8 +574,10 @@
     </div>
   </div>
 
-  <script src="static/eta.js?v=1"></script>
-  <script src="static/app.js?v=dreamy1"></script>
+  <script src="static/app.js?v=loadfx1"></script>
+
+  <!-- Toast Stack (轻量通知，右下角自动消失) -->
+  <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>
 
 </body>
 </html>

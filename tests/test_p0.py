@@ -232,7 +232,7 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
 
         # Ensure user exists for test
         if not auth_manager.get_user_by_username("majiale"):
-            auth_manager.create_user("majiale", "vstudio2026", is_admin=True)
+            auth_manager.create_user("majiale", "majiale", is_admin=True)
 
         # 1. 未登录请求被 401 拦截
         unauth_resp = client.get("/api/tasks")
@@ -243,7 +243,7 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bad_login.status_code, 401)
 
         # 3. 正确密码登录成功并颁发 Cookie
-        login_resp = client.post("/api/auth/login", json={"username": "majiale", "password": "vstudio2026"})
+        login_resp = client.post("/api/auth/login", json={"username": "majiale", "password": "majiale"})
         self.assertEqual(login_resp.status_code, 200)
         self.assertIn("vstudio_session", login_resp.cookies)
 
@@ -269,12 +269,15 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task_resp.status_code, 200)
         self.assertEqual(task_resp.json()["status"], "CANCELLED")
 
-        # 8. 引擎状态检查
+        # 8. 引擎状态检查（含模型加载反馈字段）
         resp_status = client.get("/api/engine/status")
         self.assertEqual(resp_status.status_code, 200)
         status_data = resp_status.json()
         self.assertIn("state", status_data)
         self.assertIn("gpu", status_data)
+        self.assertIn("model_alive", status_data)
+        self.assertIn("loading_started_at", status_data)
+        self.assertIsNone(status_data["loading_started_at"])
 
         # 9. 删除已取消任务
         del_resp = client.delete(f"/api/tasks/{task_id}")
@@ -282,7 +285,39 @@ class TestP0Roadmap(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(del_resp.json()["success"])
         self.assertEqual(client.get(f"/api/tasks/{task_id}").status_code, 404)
 
-        # 10. 登出
+        # 10. 手动弹出模型：队列为空时允许（runtime 未启动，close 为空操作）
+        resp = client.post("/api/engine/unload")
+        self.assertEqual(resp.status_code, 200)
+
+        # 11. 队列有任务时拒绝弹出，保护排队中的用户 (409)
+        queued = client.post("/api/tasks", json={"prompt": "queued task blocks eject"}).json()
+        resp = client.post("/api/engine/unload")
+        self.assertEqual(resp.status_code, 409)
+        client.delete(f"/api/tasks/{queued['task_id']}")
+
+        # 12. 手动装入模型（patch 掉真实 sglang 启动，仅验证端点契约）
+        from unittest.mock import AsyncMock
+        from vstudio import server as server_module
+        with patch.object(server_module.engine_manager, 'ensure_model_loaded', new=AsyncMock()):
+            resp = client.post("/api/engine/load")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("state", resp.json()["status"])
+
+        # 13. 时长/分辨率/宽高比范围校验（模型硬约束前移到 API 层）
+        resp = client.post("/api/tasks", json={"prompt": "duration too short", "duration_seconds": 3})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "duration too long", "duration_seconds": 16})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "bad aspect ratio", "aspect_ratio": "7:5"})
+        self.assertEqual(resp.status_code, 422)
+        resp = client.post("/api/tasks", json={"prompt": "10s at 512P", "duration_seconds": 10, "short_edge": 512, "aspect_ratio": "4:3"})
+        self.assertEqual(resp.status_code, 200)
+        opened = resp.json()
+        self.assertEqual(opened["duration_seconds"], 10)
+        self.assertEqual(opened["short_edge"], 512)
+        client.delete(f"/api/tasks/{opened['task_id']}")
+
+        # 14. 登出
         logout_resp = client.post("/api/auth/logout")
         self.assertEqual(logout_resp.status_code, 200)
         self.assertEqual(client.get("/api/tasks").status_code, 401)

@@ -25,10 +25,13 @@ class FakeRuntime(ResidentRuntime):
         if not self.running:
             self.starts += 1
             self.running = True
+        # Mirror the real class: loading_started_at is set once the server starts.
+        self.loading_started_at = time.time()
 
     async def _close(self):
         self.running = False
         self.stops += 1
+        self.loading_started_at = None
 
 
 class ResidentTests(unittest.IsolatedAsyncioTestCase):
@@ -97,6 +100,17 @@ class ResidentTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(runtime.alive)
             self.assertFalse((Path(root)/'out.mp4').exists())
 
+    async def test_warmup_is_idempotent_manual_load(self):
+        """warmup loads the server once and can be called repeatedly (manual load button)."""
+        runtime = FakeRuntime()
+        await runtime.warmup()
+        await runtime.warmup()
+        self.assertEqual(runtime.starts, 1)
+        self.assertTrue(runtime.alive)
+        self.assertIsNotNone(runtime.loading_started_at)
+        await runtime.close()
+        self.assertFalse(runtime.alive)
+
 class ManagerTests(unittest.IsolatedAsyncioTestCase):
     async def test_manager_reuses_runtime_and_continues_after_failure(self):
         from vstudio.engine_manager import EngineManager, EngineState
@@ -125,3 +139,34 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(engine.current_task_id)
             self.assertEqual(engine.runtime.starts, 2)
             self.assertEqual(engine.state, EngineState.READY)
+
+    async def test_manual_load_and_unload_state_transitions(self):
+        """UI load button -> READY; UI eject button -> IDLE with model released."""
+        from vstudio.engine_manager import EngineManager, EngineState
+        from vstudio.task_queue import TaskQueue
+        with tempfile.TemporaryDirectory() as root:
+            engine = EngineManager(TaskQueue(Path(root) / 'tasks.json'))
+            engine.runtime = FakeRuntime()
+            await engine.ensure_model_loaded()
+            self.assertEqual(engine.state, EngineState.READY)
+            self.assertTrue(engine.runtime.alive)
+            self.assertIsNone(engine.last_model_error)
+            await engine.unload_model()
+            self.assertEqual(engine.state, EngineState.IDLE)
+            self.assertFalse(engine.runtime.alive)
+
+    async def test_manual_load_failure_reports_error(self):
+        """A failed manual load must fall back to IDLE and surface the reason."""
+        from vstudio.engine_manager import EngineManager, EngineState
+        from vstudio.task_queue import TaskQueue
+
+        class BrokenRuntime(FakeRuntime):
+            async def _ensure_ready(self, client):
+                raise RuntimeError('weights unavailable')
+
+        with tempfile.TemporaryDirectory() as root:
+            engine = EngineManager(TaskQueue(Path(root) / 'tasks.json'))
+            engine.runtime = BrokenRuntime()
+            await engine.ensure_model_loaded()
+            self.assertEqual(engine.state, EngineState.IDLE)
+            self.assertIn('weights unavailable', engine.last_model_error)

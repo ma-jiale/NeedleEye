@@ -11,6 +11,14 @@ let firstFrameDataUrl = null;
 let lastFrameDataUrl = null;
 let isSubmitting = false;
 
+// 引擎状态缓存（用于区分「模型加载中」与「正在生成」）
+let engineStatus = null;
+let prevEngineState = null;
+// 任务状态跃迁记录（用于生成完成/失败提醒，首次见到的任务不通知）
+let trackedTaskStates = {};
+
+const LOAD_EXPECT_SECONDS = 30 * 60; // 加载预计上限 30 分钟，用于估算进度条
+
 // ==================== 1. 账户认证与弹窗状态机 ====================
 
 async function checkAuth(isInitial = false) {
@@ -21,6 +29,8 @@ async function checkAuth(isInitial = false) {
       currentUser = data.user;
       updateAuthUI();
       await pollTasks();
+      await pollEngineStatus();
+      maybeShowNotifyOptin();
     } else {
       currentUser = null;
       updateAuthUI();
@@ -355,8 +365,8 @@ async function submitCreation() {
   const payload = {
     prompt: prompt,
     aspect_ratio: document.getElementById('param-aspect-ratio').value,
-    duration_seconds: 4,
-    short_edge: 768,
+    duration_seconds: parseInt(document.getElementById('param-duration').value, 10) || 4,
+    short_edge: parseInt(document.getElementById('param-resolution').value, 10) || 768,
     num_inference_steps: 35,
     seed: Math.floor(Math.random() * 1000000)
   };
@@ -377,7 +387,10 @@ async function submitCreation() {
 
     if (!res.ok) {
       const err = await res.json();
-      alert(`提交未成功: ${err.detail || '未知错误'}`);
+      const detail = Array.isArray(err.detail)
+        ? err.detail.map(d => d.msg || JSON.stringify(d)).join('；')
+        : (err.detail || '未知错误');
+      alert(`提交未成功: ${detail}`);
       return;
     }
 
@@ -387,6 +400,8 @@ async function submitCreation() {
 
     showTaskCard(task);
     await pollTasks();
+    await pollEngineStatus();
+    maybeShowNotifyOptin();
 
   } catch (err) {
     alert(`网络连接异常: ${err}`);
@@ -437,6 +452,7 @@ async function retryCurrentTask() {
 }
 
 function dismissTaskCard() {
+  stopActiveTaskTimer();
   const card = document.getElementById('unified-task-card');
   if (card) card.classList.add('hidden');
   currentLockedTaskId = null;
@@ -455,6 +471,10 @@ function recreateFromTask(taskId) {
   switchNav('create');
   document.getElementById('input-prompt').value = task.prompt;
   document.getElementById('param-aspect-ratio').value = task.aspect_ratio || '16:9';
+  const durSelect = document.getElementById('param-duration');
+  if (durSelect) durSelect.value = String(task.duration_seconds || 4);
+  const resSelect = document.getElementById('param-resolution');
+  if (resSelect) resSelect.value = String(task.short_edge || 768);
   
   closeDetailModal();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -483,6 +503,27 @@ async function pollTasks() {
 
     const tasks = await res.json();
     allTasksCache = tasks;
+
+    // 终态跃迁检测：仅通知「本页面亲眼见过排队/运行中」的任务，刷新页面不补发历史通知
+    tasks.forEach(t => {
+      const prev = trackedTaskStates[t.task_id];
+      trackedTaskStates[t.task_id] = t.status;
+      if (!prev || prev === t.status) return;
+      const wasActive = prev === 'QUEUED' || prev === 'PROCESSING';
+      if (!wasActive) return;
+      if (t.status === 'COMPLETED') {
+        const preview = t.prompt && t.prompt.length > 30 ? t.prompt.slice(0, 30) + '…' : (t.prompt || '');
+        announce('视频生成完成 ✅', preview);
+        dismissNotifyOptin(true);
+      } else if (t.status === 'FAILED') {
+        announce('生成未成功', t.error_message || '点击查看原因');
+      }
+    });
+    // 清理已不存在的任务记录，避免字典无限增长
+    if (Object.keys(trackedTaskStates).length > 200) {
+      const liveIds = new Set(tasks.map(t => t.task_id));
+      Object.keys(trackedTaskStates).forEach(id => { if (!liveIds.has(id)) delete trackedTaskStates[id]; });
+    }
 
     const pending = tasks.filter(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
     const completed = tasks.filter(t => t.status === 'COMPLETED');
@@ -529,45 +570,126 @@ async function pollTasks() {
   }
 }
 
-const taskEtaLogs = new Map();
-let etaRequestPending = false;
+// ==================== 实时动态耗时计时器 (Elapsed Timer) ====================
+let activeTaskTimer = null;
+let activeTaskForTimer = null;
+let pendingTasksForTimer = [];
 
-function updateTaskEta(task) {
-  const label = document.getElementById('task-status-text');
-  if (!label) return;
-
-  const cached = taskEtaLogs.get(task.task_id);
-  const freshLog = cached && Date.now() - cached.changedAt < 90000 ? cached.text : '';
-  const estimated = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache, freshLog) : '';
-  if (estimated) {
-    label.textContent = `${estimated}，优先处理中...`;
-  } else {
-    label.textContent = '预计等待约 1–2 分钟，优先处理中...';
+/**
+ * 格式化秒数为 mm:ss 或 hh:mm:ss
+ */
+function formatDuration(totalSeconds) {
+  if (isNaN(totalSeconds) || totalSeconds < 0) return '00:00';
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(s / 3600);
+  const minutes = Math.floor((s % 3600) / 60);
+  const seconds = s % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   }
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
 
-  if (task.status !== 'PROCESSING' || etaRequestPending ||
-      (cached && Date.now() - cached.fetchedAt < 15000)) return;
-  etaRequestPending = true;
-  fetch(`api/tasks/${task.task_id}/log?tail_lines=40`, {signal: AbortSignal.timeout(8000)})
-    .then(async response => {
-      if (!response.ok) return;
-      const text = await response.text();
-      taskEtaLogs.set(task.task_id, {
-        text, fetchedAt: Date.now(),
-        changedAt: cached && cached.text === text ? cached.changedAt : Date.now()
-      });
-      if (currentUser && currentLockedTaskId === task.task_id &&
-          allTasksCache.some(t => t.task_id === task.task_id && t.status === 'PROCESSING')) {
-        const entry = taskEtaLogs.get(task.task_id);
-        const est = (typeof estimateVideoTime === 'function') ? estimateVideoTime(task, allTasksCache,
-          Date.now() - entry.changedAt < 90000 ? text : '') : '';
-        if (est) {
-          label.textContent = `${est}，优先处理中...`;
-        }
+/**
+ * 基于后端稳定时间戳（created_at / started_at）的秒级无漂移实时计算
+ */
+function updateTaskElapsedText() {
+  if (!activeTaskForTimer) return;
+  const statusText = document.getElementById('task-status-text');
+  if (!statusText) return;
+
+  const task = activeTaskForTimer;
+  const now = Date.now();
+  const createdMs = typeof task.created_at === 'number' ? task.created_at * 1000 : now;
+
+  if (task.status === 'QUEUED') {
+    const queueIndex = pendingTasksForTimer.findIndex(t => t.task_id === task.task_id);
+    const queueElapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
+    const timeStr = formatDuration(queueElapsed);
+    if (queueIndex > 0) {
+      statusText.innerText = `排队中 (前面还有 ${queueIndex} 个) · 已等待 ${timeStr}`;
+    } else {
+      statusText.innerText = `排队中 · 已等待 ${timeStr}`;
+    }
+  } else if (task.status === 'PROCESSING') {
+    const startedMs = typeof task.started_at === 'number' ? task.started_at * 1000 : createdMs;
+    const runElapsed = Math.max(0, Math.floor((now - startedMs) / 1000));
+    const runStr = formatDuration(runElapsed);
+    const queueDuration = (task.started_at && task.created_at && (task.started_at - task.created_at >= 3))
+      ? Math.floor(task.started_at - task.created_at)
+      : 0;
+    const engineState = engineStatus ? engineStatus.state : null;
+
+    if (engineState === 'STARTING') {
+      // 模型冷启动加载阶段：展示加载耗时而非「正在生成」
+      const loadStartMs = (engineStatus && engineStatus.loading_started_at)
+        ? engineStatus.loading_started_at * 1000
+        : startedMs;
+      const loadElapsed = Math.max(0, Math.floor((now - loadStartMs) / 1000));
+      statusText.innerText = `模型加载中 · 已用 ${formatDuration(loadElapsed)}（预计 20~30 分钟）`;
+      updateLoadProgress(loadElapsed);
+    } else if (!engineState) {
+      statusText.innerText = `准备中 · 已运行 ${runStr}`;
+      hideLoadProgress();
+    } else {
+      hideLoadProgress();
+      if (queueDuration > 0) {
+        statusText.innerText = `正在生成 · 已运行 ${runStr}（排队耗时 ${formatDuration(queueDuration)}）`;
+      } else {
+        statusText.innerText = `正在生成 · 已运行 ${runStr}`;
       }
-    })
-    .catch(() => {})
-    .finally(() => { etaRequestPending = false; });
+    }
+  }
+}
+
+/**
+ * 模型加载估算进度：按 20~30 分钟区间推算，超时改为文字说明，不伪造真实百分比
+ */
+function computeLoadProgress(elapsedSeconds) {
+  if (elapsedSeconds > LOAD_EXPECT_SECONDS) {
+    return { pct: '100', eta: '加载耗时较长，属正常' };
+  }
+  return {
+    pct: (elapsedSeconds / LOAD_EXPECT_SECONDS * 100).toFixed(1),
+    eta: elapsedSeconds > LOAD_EXPECT_SECONDS * 0.7 ? '接近 30 分钟，属正常' : '预计 20~30 分钟'
+  };
+}
+
+function updateLoadProgress(elapsedSeconds) {
+  const box = document.getElementById('task-load-progress');
+  const bar = document.getElementById('task-load-progress-bar');
+  const eta = document.getElementById('task-load-progress-eta');
+  if (!box || !bar || !eta) return;
+  box.classList.remove('hidden');
+  const p = computeLoadProgress(elapsedSeconds);
+  bar.style.width = `${p.pct}%`;
+  eta.innerText = p.eta;
+}
+
+function hideLoadProgress() {
+  const box = document.getElementById('task-load-progress');
+  if (box) box.classList.add('hidden');
+}
+
+function startActiveTaskTimer(task, pendingTasks) {
+  activeTaskForTimer = task;
+  pendingTasksForTimer = pendingTasks || [];
+
+  // 立即刷新文本，消除视觉延迟
+  updateTaskElapsedText();
+
+  // 如果尚未启动秒级定时器，则启动
+  if (!activeTaskTimer && (task.status === 'QUEUED' || task.status === 'PROCESSING')) {
+    activeTaskTimer = setInterval(updateTaskElapsedText, 1000);
+  }
+}
+
+function stopActiveTaskTimer() {
+  if (activeTaskTimer) {
+    clearInterval(activeTaskTimer);
+    activeTaskTimer = null;
+  }
+  activeTaskForTimer = null;
 }
 
 function updateLockedTaskCard(task, pendingTasks) {
@@ -578,6 +700,10 @@ function updateLockedTaskCard(task, pendingTasks) {
   document.getElementById('task-prompt-snippet').innerText = task.prompt;
   const aspectBadge = document.getElementById('task-aspect-badge');
   if (aspectBadge) aspectBadge.innerText = task.aspect_ratio || '16:9';
+  const durationBadge = document.getElementById('task-duration-badge');
+  if (durationBadge) durationBadge.innerText = `${task.duration_seconds || 4}s`;
+  const resolutionBadge = document.getElementById('task-resolution-badge');
+  if (resolutionBadge) resolutionBadge.innerText = `${task.short_edge || 768}P`;
 
   // 多任务队列引流提示
   const otherCount = pendingTasks.filter(t => t.task_id !== task.task_id).length;
@@ -608,18 +734,18 @@ function updateLockedTaskCard(task, pendingTasks) {
   const completedActions = document.getElementById('task-completed-actions');
   const statusIcon = document.getElementById('task-status-icon');
   const statusText = document.getElementById('task-status-text');
+  const cancelBtn = document.getElementById('btn-cancel-task');
 
   if (task.status === 'QUEUED') {
-    const queueIndex = pendingTasks.findIndex(t => t.task_id === task.task_id);
     dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
-    statusText.innerText = queueIndex <= 0
-      ? '预计等待约 1–2 分钟，优先处理中...'
-      : `前面还有 ${queueIndex} 个任务排队中，轮到后自动开始`;
+    hideLoadProgress();
+    if (cancelBtn) cancelBtn.innerText = '取消生成';
+    startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'PROCESSING') {
     dreamyBox.classList.remove('hidden');
     playerBox.classList.add('hidden');
@@ -627,15 +753,33 @@ function updateLockedTaskCard(task, pendingTasks) {
     waitingActions.classList.remove('hidden');
     completedActions.classList.add('hidden');
     statusIcon.classList.remove('hidden');
-    updateTaskEta(task);
+    // 加载阶段取消的语义是「停止加载并释放已启动的进程」
+    if (cancelBtn) {
+      cancelBtn.innerText = (engineStatus && engineStatus.state === 'STARTING') ? '取消加载' : '取消生成';
+    }
+    startActiveTaskTimer(task, pendingTasks);
   } else if (task.status === 'COMPLETED') {
+    stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     errorBox.classList.add('hidden');
     playerBox.classList.remove('hidden');
     waitingActions.classList.add('hidden');
     completedActions.classList.remove('hidden');
     statusIcon.classList.add('hidden');
-    statusText.innerHTML = '<span class="text-emerald-600 font-medium flex items-center space-x-1"><span>●</span><span>生成完成</span></span>';
+
+    const runDuration = (task.started_at && task.completed_at)
+      ? Math.max(0, Math.floor(task.completed_at - task.started_at))
+      : (task.completed_at && task.created_at ? Math.max(0, Math.floor(task.completed_at - task.created_at)) : 0);
+    const queueDuration = (task.started_at && task.created_at && (task.started_at - task.created_at >= 3))
+      ? Math.floor(task.started_at - task.created_at)
+      : 0;
+
+    let timeSummary = `耗时 ${formatDuration(runDuration)}`;
+    if (queueDuration > 0) {
+      timeSummary += `（排队 ${formatDuration(queueDuration)}）`;
+    }
+    statusText.innerHTML = `<span class="text-emerald-600 font-medium flex items-center space-x-1"><span>●</span><span>生成完成 · ${timeSummary}</span></span>`;
 
     const player = document.getElementById('task-video-player');
     const videoSrc = `api/tasks/${task.task_id}/video`;
@@ -651,6 +795,8 @@ function updateLockedTaskCard(task, pendingTasks) {
       a.click();
     };
   } else if (task.status === 'FAILED') {
+    stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -660,6 +806,8 @@ function updateLockedTaskCard(task, pendingTasks) {
     statusText.innerText = '生成未成功';
     document.getElementById('task-error-reason').innerText = task.error_message || '服务异常中断';
   } else if (task.status === 'CANCELLED') {
+    stopActiveTaskTimer();
+    hideLoadProgress();
     dreamyBox.classList.add('hidden');
     playerBox.classList.add('hidden');
     errorBox.classList.remove('hidden');
@@ -739,15 +887,27 @@ function renderHistoryPage(tasks) {
 function renderQueuePage(pending, finishedOrFailed) {
   const container = document.getElementById('queue-page-list');
   if (!container) return;
+  let html = '';
 
   if (pending.length === 0 && finishedOrFailed.length === 0) {
     container.innerHTML = '<div class="text-center py-12 bg-white rounded-2xl border border-gray-200 text-gray-400 text-xs">当前没有排队或执行中的任务</div>';
     return;
   }
 
-  let html = '';
+  const now = Date.now();
   pending.forEach((t, idx) => {
     const isProcessing = t.status === 'PROCESSING';
+    let timeLabel = '';
+    const createdMs = typeof t.created_at === 'number' ? t.created_at * 1000 : now;
+    if (isProcessing) {
+      const startedMs = typeof t.started_at === 'number' ? t.started_at * 1000 : createdMs;
+      const elapsed = Math.max(0, Math.floor((now - startedMs) / 1000));
+      timeLabel = `已运行 ${formatDuration(elapsed)}`;
+    } else {
+      const elapsed = Math.max(0, Math.floor((now - createdMs) / 1000));
+      timeLabel = `已等待 ${formatDuration(elapsed)}`;
+    }
+
     html += `
       <div class="bg-white rounded-2xl border ${isProcessing ? 'border-blue-200 shadow-xs' : 'border-gray-200'} p-4 flex items-center justify-between">
         <div class="flex items-center space-x-3 min-w-0">
@@ -757,7 +917,7 @@ function renderQueuePage(pending, finishedOrFailed) {
           <div class="space-y-0.5 min-w-0">
             <div class="flex items-center space-x-2 text-xs">
               <span class="font-medium ${isProcessing ? 'text-blue-600' : 'text-gray-500'}">
-                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`}
+                ${isProcessing ? '正在生成' : `排队中 #${idx + 1}`} · ${timeLabel}
               </span>
               <span class="text-gray-300">｜</span>
               <span class="text-gray-400 font-mono text-[11px]">${t.aspect_ratio || '16:9'}</span>
@@ -774,9 +934,14 @@ function renderQueuePage(pending, finishedOrFailed) {
 
   finishedOrFailed.slice(0, 5).forEach(t => {
     const isFailed = t.status === 'FAILED';
+    const isCompleted = t.status === 'COMPLETED';
+    let durationNote = '';
+    if (isCompleted && t.started_at && t.completed_at) {
+      durationNote = ` · 耗时 ${formatDuration(t.completed_at - t.started_at)}`;
+    }
     html += `
       <div class="bg-white/70 rounded-2xl border border-gray-200 p-3.5 flex items-center justify-between text-xs opacity-70">
-        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : '已取消'}</span></p>
+        <p class="text-gray-600 line-clamp-1 max-w-md">${escapeHtml(t.prompt)} - <span class="${isFailed ? 'text-red-500' : 'text-gray-500'}">${isFailed ? (t.error_message || '失败') : (isCompleted ? ('完成' + durationNote) : '已取消')}</span></p>
         <button onclick="recreateFromTask('${t.task_id}')" class="text-gray-500 hover:text-black">再次创作</button>
       </div>
     `;
@@ -802,7 +967,12 @@ function openDetailModal(taskId) {
   const videoUrl = `api/tasks/${task.task_id}/video`;
   player.src = videoUrl;
   promptEl.innerText = task.prompt;
-  timeEl.innerText = formatRelativeTime(task.created_at);
+
+  let timeStr = formatRelativeTime(task.created_at);
+  if (task.started_at && task.completed_at) {
+    timeStr += ` · 耗时 ${formatDuration(task.completed_at - task.started_at)}`;
+  }
+  timeEl.innerText = timeStr;
 
   downloadBtn.onclick = () => {
     const a = document.createElement('a');
@@ -877,5 +1047,299 @@ checkAuth(true);
 setInterval(() => {
   if (currentUser) {
     pollTasks();
+    pollEngineStatus();
   }
 }, 3000);
+
+// ==================== 11. 引擎状态轮询 · 加载完成/任务完成提醒 ====================
+
+/**
+ * 轮询引擎状态；检测 STARTING → BUSY 跃迁 = 模型加载完成
+ */
+async function pollEngineStatus() {
+  try {
+    const res = await fetch('api/status');
+    if (!res.ok) return;
+    const st = await res.json();
+    const prev = prevEngineState;
+    engineStatus = st;
+    prevEngineState = st.state;
+
+    if (prev === 'STARTING' && st.state === 'BUSY') {
+      // 仅当本人有正在运行的任务时才提醒（引擎是全局的，任务列表只含本人任务）
+      const hasOwnProcessing = allTasksCache.some(t => t.status === 'PROCESSING');
+      if (hasOwnProcessing) {
+        announce('模型加载完成', '模型已就绪，开始生成视频（通常约 6 分钟）…');
+      }
+    }
+    // 任务卡处于 PROCESSING 时，加载阶段的取消按钮文案随状态刷新
+    const cancelBtn = document.getElementById('btn-cancel-task');
+    if (cancelBtn && st.state) {
+      const locked = allTasksCache.find(t => t.task_id === currentLockedTaskId);
+      if (locked && locked.status === 'PROCESSING') {
+        cancelBtn.innerText = st.state === 'STARTING' ? '取消加载' : '取消生成';
+      }
+    }
+    renderModelPanel();
+  } catch (e) { /* 网络抖动静默降级，下一轮重试 */ }
+}
+
+/**
+ * 三层降级提醒：站内 toast（前台） + 系统通知（后台且已授权） + 标题闪烁（始终）
+ */
+function announce(title, body) {
+  showToast(title, body);
+  flashTitle(title);
+  const pageVisible = !document.hidden && document.hasFocus();
+  if (!pageVisible && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(title, { body: body || '', tag: 'vstudio-notify' });
+      n.onclick = () => { window.focus(); n.close(); };
+    } catch (e) { /* 部分环境构造可能抛错，toast 已兜底 */ }
+  }
+}
+
+function showToast(title, body) {
+  const stack = document.getElementById('toast-stack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'pointer-events-auto bg-white border border-gray-200 rounded-2xl shadow-lg px-4 py-3 cursor-pointer opacity-0 translate-y-2 transition-all duration-300';
+  el.innerHTML = `
+    <p class="text-xs font-semibold text-gray-900 mb-0.5">${escapeHtml(title)}</p>
+    ${body ? `<p class="text-[11px] text-gray-500 line-clamp-2">${escapeHtml(body)}</p>` : ''}
+  `;
+  el.onclick = () => { window.focus(); el.remove(); };
+  stack.appendChild(el);
+  requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+  setTimeout(() => {
+    el.classList.add('opacity-0', 'translate-y-2');
+    setTimeout(() => el.remove(), 350);
+  }, 5000);
+}
+
+let flashTitleTimer = null;
+let flashTitleToggle = false;
+const BASE_DOCUMENT_TITLE = document.title;
+
+function flashTitle(message) {
+  stopFlashTitle();
+  flashTitleTimer = setInterval(() => {
+    flashTitleToggle = !flashTitleToggle;
+    document.title = flashTitleToggle ? `● ${message}` : BASE_DOCUMENT_TITLE;
+  }, 1200);
+}
+
+function stopFlashTitle() {
+  if (flashTitleTimer) {
+    clearInterval(flashTitleTimer);
+    flashTitleTimer = null;
+  }
+  flashTitleToggle = false;
+  document.title = BASE_DOCUMENT_TITLE;
+}
+
+window.addEventListener('focus', stopFlashTitle);
+
+// ==================== 12. 通知授权引导（一次性，绝不进站就弹权限） ====================
+
+function maybeShowNotifyOptin() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'default') return;
+  if (localStorage.getItem('vstudio_notify_optin')) return;
+  const hasPendingTask = allTasksCache.some(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+  const el = document.getElementById('notify-optin');
+  if (el && hasPendingTask) el.classList.remove('hidden');
+}
+
+function hideNotifyOptin() {
+  const el = document.getElementById('notify-optin');
+  if (el) el.classList.add('hidden');
+}
+
+function enableNotifications() {
+  if (!('Notification' in window)) return;
+  Notification.requestPermission().then(permission => {
+    localStorage.setItem('vstudio_notify_optin', permission === 'granted' ? 'granted' : 'dismissed');
+    hideNotifyOptin();
+    if (permission === 'granted') {
+      showToast('通知已开启', '模型加载完成和视频完成时会提醒你。');
+    }
+  }).catch(() => {
+    localStorage.setItem('vstudio_notify_optin', 'dismissed');
+    hideNotifyOptin();
+  });
+}
+
+function dismissNotifyOptin(completed) {
+  // completed=true 表示任务已走到终态，提示条自然收起但不写入「不再询问」
+  if (!completed && localStorage.getItem('vstudio_notify_optin')) return;
+  if (!completed) localStorage.setItem('vstudio_notify_optin', 'dismissed');
+  hideNotifyOptin();
+}
+
+// ==================== 13. 模型装入/弹出面板 (LM Studio 风格常驻实体) ====================
+
+let modelPanelOpen = false;
+let modelPanelTimer = null;
+
+const BADGE_BASE = 'text-[10px] px-2 py-0.5 rounded-full font-medium flex-shrink-0';
+
+function toggleModelPanel(e) {
+  if (e) e.stopPropagation();
+  modelPanelOpen = !modelPanelOpen;
+  const panel = document.getElementById('model-panel');
+  if (panel) panel.classList.toggle('hidden', !modelPanelOpen);
+  if (modelPanelOpen) {
+    renderModelPanel();
+    if (!modelPanelTimer) modelPanelTimer = setInterval(renderModelPanel, 1000);
+  } else {
+    stopModelPanelTimer();
+  }
+}
+
+function stopModelPanelTimer() {
+  if (modelPanelTimer) {
+    clearInterval(modelPanelTimer);
+    modelPanelTimer = null;
+  }
+}
+
+// 点击面板外任意处收起
+document.addEventListener('click', (e) => {
+  if (!modelPanelOpen) return;
+  const panel = document.getElementById('model-panel');
+  const btn = document.getElementById('model-control-btn');
+  if (panel && btn && !panel.contains(e.target) && !btn.contains(e.target)) {
+    modelPanelOpen = false;
+    panel.classList.add('hidden');
+    stopModelPanelTimer();
+  }
+});
+
+/**
+ * 渲染模型实体状态：参数栏小圆点 + 面板（状态徽标 / 进度 / 空闲倒计时 / 装入弹出按钮）
+ * 每次引擎轮询都会调用；面板打开时额外每秒调用以刷新倒计时与进度。
+ */
+function renderModelPanel() {
+  const st = engineStatus;
+  if (!st) return;
+
+  const dot = document.getElementById('model-status-dot');
+  const label = document.getElementById('model-state-label');
+  const badge = document.getElementById('panel-state-badge');
+  const detail = document.getElementById('panel-state-detail');
+  const loadBtn = document.getElementById('btn-model-load');
+  const unloadBtn = document.getElementById('btn-model-unload');
+  const progressBox = document.getElementById('panel-load-progress');
+  const bar = document.getElementById('panel-load-progress-bar');
+  const eta = document.getElementById('panel-load-eta');
+  if (!dot || !label || !badge || !detail || !loadBtn || !unloadBtn) return;
+
+  const hasActiveTask = allTasksCache.some(t => t.status === 'QUEUED' || t.status === 'PROCESSING');
+  const state = st.state;
+  const dotBase = 'w-2 h-2 rounded-full flex-shrink-0 transition-colors ';
+  if (progressBox) progressBox.classList.add('hidden');
+
+  if (state === 'STARTING') {
+    const loadStartMs = st.loading_started_at ? st.loading_started_at * 1000 : Date.now();
+    const elapsed = Math.max(0, Math.floor((Date.now() - loadStartMs) / 1000));
+    dot.className = dotBase + 'bg-blue-500 animate-pulse';
+    label.innerText = '装入中';
+    badge.className = BADGE_BASE + ' bg-blue-50 text-blue-600';
+    badge.innerText = '装入中';
+    detail.innerText = `模型装入中 · 已用 ${formatDuration(elapsed)}。可自由离开页面，完成后会通知你。`;
+    if (progressBox && bar && eta) {
+      progressBox.classList.remove('hidden');
+      const p = computeLoadProgress(elapsed);
+      bar.style.width = `${p.pct}%`;
+      eta.innerText = p.eta;
+    }
+    loadBtn.disabled = true;
+    loadBtn.innerText = '装入中…';
+    // 队列非空时后端会拒绝弹出（409），按钮同步禁用；手动装入时可随时停止
+    unloadBtn.disabled = hasActiveTask;
+    unloadBtn.innerText = hasActiveTask ? '任务进行中' : '停止装入';
+  } else if (state === 'BUSY') {
+    dot.className = dotBase + 'bg-indigo-500 animate-pulse';
+    label.innerText = '生成中';
+    badge.className = BADGE_BASE + ' bg-indigo-50 text-indigo-600';
+    badge.innerText = '生成中';
+    detail.innerText = '正在生成任务；完成后模型保持就绪，热态提交无需冷启动。';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '已装入';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '任务进行中';
+  } else if (state === 'READY') {
+    const remain = st.idle_remaining_seconds || 0;
+    dot.className = dotBase + 'bg-emerald-500';
+    label.innerText = '已装入';
+    badge.className = BADGE_BASE + ' bg-emerald-50 text-emerald-600';
+    badge.innerText = '已装入 · 热态';
+    detail.innerText = remain > 0
+      ? `模型已就绪，提交任务无需冷启动。无任务时 ${formatDuration(remain)} 后自动弹出释放显存。`
+      : '模型已就绪，提交任务无需冷启动。';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '已装入';
+    unloadBtn.disabled = false;
+    unloadBtn.innerText = '弹出模型';
+  } else if (state === 'STOPPING') {
+    dot.className = dotBase + 'bg-amber-500 animate-pulse';
+    label.innerText = '弹出中';
+    badge.className = BADGE_BASE + ' bg-amber-50 text-amber-600';
+    badge.innerText = '弹出中';
+    detail.innerText = '正在停止模型服务并释放显存…';
+    loadBtn.disabled = true;
+    loadBtn.innerText = '弹出中…';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '弹出中…';
+  } else { // IDLE
+    dot.className = dotBase + 'bg-gray-300';
+    label.innerText = '未装入';
+    badge.className = BADGE_BASE + ' bg-gray-100 text-gray-500';
+    badge.innerText = '未装入';
+    detail.innerText = st.model_error
+      ? `上次装入失败：${st.model_error}`
+      : '模型未装入（0 显存占用）。提交任务会自动装入，也可手动装入。';
+    loadBtn.disabled = false;
+    loadBtn.innerText = '装入模型';
+    unloadBtn.disabled = true;
+    unloadBtn.innerText = '弹出模型';
+  }
+}
+
+async function loadModelManually() {
+  try {
+    const res = await fetch('api/engine/load', { method: 'POST' });
+    if (res.status === 401) {
+      openLoginModal();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('装入请求失败', err.detail || '请稍后重试');
+      return;
+    }
+    showToast('开始装入模型', '预计 20~30 分钟，期间你可以去做别的事。');
+    await pollEngineStatus();
+    renderModelPanel();
+  } catch (err) {
+    showToast('装入请求失败', '无法连接服务器');
+  }
+}
+
+async function unloadModelManually() {
+  if (!confirm('弹出模型将立即释放显存？下次任务需要重新冷启动（约 20~30 分钟）。')) return;
+  try {
+    const res = await fetch('api/engine/unload', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast('无法弹出模型', data.detail || '请稍后重试');
+      return;
+    }
+    showToast('模型已弹出', '显存已完全释放，共用显卡不受影响。');
+    await pollEngineStatus();
+    renderModelPanel();
+  } catch (err) {
+    showToast('弹出请求失败', '无法连接服务器');
+  }
+}
