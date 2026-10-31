@@ -1,0 +1,1864 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>V Studio · 画布交互方案</title>
+  <meta name="description" content="以动态示意、交互案例和完整规范，阅读 V Studio 第一版画布 GUI 与创作工作流。">
+  <style>
+/*
+ * V Studio 动态方案文档的表现层。
+ *
+ * 文档采用暖白纸面；深色只用于 GUI 画布，帮助读者分清“设计说明”和
+ * “产品界面示意”。交互脚本只切换状态类，动画和版式统一由这里负责。
+ * 本文件不依赖网络字体、图片服务或 CSS 框架，生成的 HTML 可以离线阅读。
+ */
+
+/* ── 阅读基础：颜色、间距、按钮与可访问焦点 ───────────────────────── */
+:root {
+  color-scheme: light;
+  --paper: #f8f7f4;
+  --surface: #ffffff;
+  --surface-soft: #f3f2ef;
+  --ink: #25232c;
+  --muted: #75727e;
+  --faint: #9c98a4;
+  --line: #e7e4e0;
+  --purple: #7157c9;
+  --purple-deep: #5c40b2;
+  --purple-soft: #eee9fb;
+  --green: #387d67;
+  --green-soft: #eaf4ee;
+  --amber: #9a6a26;
+  --amber-soft: #faf1df;
+  --canvas: #1d1c23;
+  --canvas-card: #2a2932;
+  --radius: 16px;
+  --shadow: 0 8px 30px rgb(36 27 55 / 4%);
+  --header-height: 76px;
+  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 108px; }
+body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--font); font-size: 15px; line-height: 1.8; -webkit-font-smoothing: antialiased; }
+::selection { color: #34265d; background: #ded4f7; }
+button, input, textarea, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .4; }
+a { color: inherit; text-decoration: none; }
+button, a { touch-action: manipulation; }
+button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid #a48de3; outline-offset: 4px; }
+button { -webkit-appearance: none; appearance: none; }
+button:disabled:hover { transform: none; }
+[hidden] { display: none !important; }
+svg { flex-shrink: 0; max-width: 100%; vertical-align: middle; }
+svg[role="img"] { display: block; width: 100%; height: 100%; object-fit: cover; }
+[data-icon] { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { text-wrap: balance; }
+h2 { font-size: clamp(25px, 2.3vw, 33px); font-weight: 650; line-height: 1.45; letter-spacing: -.7px; }
+h3 { font-size: 16px; font-weight: 650; line-height: 1.6; }
+p { text-wrap: pretty; }
+small { font-size: 12px; line-height: 1.65; }
+em { font-style: normal; }
+.muted { color: var(--muted); font-size: 12px; }
+.button, .icon-button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; border: 1px solid transparent; border-radius: 8px; padding: 8px 13px; font-size: 12px; font-weight: 550; line-height: 1.5; white-space: nowrap; transition: background .18s, border-color .18s, box-shadow .18s, transform .18s; }
+.button.primary { color: #fff; background: var(--purple); border-color: var(--purple); }
+.button.primary:hover:not(:disabled) { background: var(--purple-deep); border-color: var(--purple-deep); box-shadow: 0 3px 9px rgb(113 87 201 / 18%); }
+.button.secondary { color: var(--purple-deep); background: var(--purple-soft); border-color: #e1d7f8; }
+.button.secondary:hover:not(:disabled) { background: #e3d9f8; border-color: #cbbbeb; }
+.button.subtle { color: #565260; background: #fff; border-color: var(--line); }
+.button.subtle:hover:not(:disabled) { color: var(--purple-deep); background: #faf8ff; border-color: #cfc2e8; }
+.text-button { padding: 5px 7px; color: var(--muted); background: transparent; }
+.text-button:hover:not(:disabled) { color: var(--purple); background: var(--purple-soft); }
+.icon-button { width: 35px; padding: 7px; color: var(--muted); background: transparent; border-color: var(--line); }
+.icon-button:hover:not(:disabled) { color: var(--purple); background: var(--purple-soft); }
+.button svg, .icon-button svg, .text-button svg { width: 16px; height: 16px; }
+.segmented { display: inline-flex; gap: 3px; flex-wrap: wrap; padding: 4px; border: 1px solid #e9e6ed; border-radius: 9px; background: #f1eff4; }
+.segmented button { min-height: 30px; padding: 5px 12px; color: var(--muted); border: 0; border-radius: 6px; background: transparent; font-size: 12px; font-weight: 550; line-height: 1.6; white-space: nowrap; transition: color .18s, background .18s, box-shadow .18s; }
+.segmented button:hover:not(:disabled) { color: var(--purple-deep); }
+.segmented button.selected, .segmented button.active, .segmented button[aria-pressed="true"] { color: var(--purple-deep); background: #fff; box-shadow: 0 1px 4px rgb(38 28 61 / 9%); }
+
+/* ── 页面骨架：目录停留在视口内，正文始终保有舒服的阅读行宽 ─────────── */
+.topbar { position: sticky; z-index: 30; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 20px; height: var(--header-height); padding: 0 38px; border-bottom: 1px solid var(--line); background: rgb(248 247 244 / 95%); backdrop-filter: blur(16px); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; letter-spacing: -.5px; white-space: nowrap; }
+.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 33px; border-radius: 9px; color: #fff; background: var(--ink); font-size: 21px; font-weight: 700; font-style: italic; letter-spacing: -2px; padding-right: 3px; line-height: 1; }
+.brand-divider { margin: 0 10px; color: #c6c1cb; font-weight: 400; }
+.brand-sub { color: var(--muted); font-size: 13px; font-weight: 450; letter-spacing: .2px; }
+.top-actions { display: flex; align-items: center; gap: 17px; }
+.edition { margin-right: 10px; color: var(--faint); font-size: 9px; font-weight: 600; letter-spacing: 1.5px; }
+.page-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 64px; width: min(100%, 1450px); margin: 0 auto; padding: 0 46px 0 36px; }
+.sidebar { position: sticky; top: var(--header-height); align-self: start; height: calc(100dvh - var(--header-height)); padding: 40px 0 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ded8e9 transparent; }
+.sidebar-label { margin: 0 0 21px 11px; color: var(--faint); font-size: 10px; font-weight: 600; letter-spacing: 1px; }
+#chapter-nav { display: flex; flex-direction: column; gap: 5px; }
+.nav-link { position: relative; display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 8px 10px; border-radius: 7px; color: #777380; font-size: 12px; line-height: 1.6; transition: color .18s, background .18s; }
+.nav-link > span { color: #aca5b4; font-size: 10px; font-variant-numeric: tabular-nums; }
+.nav-link:hover { color: var(--purple); background: #eeebf2; }
+.nav-link.active { color: var(--purple-deep); background: var(--purple-soft); font-weight: 600; }
+.nav-link.active > span { color: #9b85d4; }
+.sidebar-bottom { margin: 36px 10px 0; padding-top: 25px; border-top: 1px solid var(--line); color: #686371; font-size: 11px; }
+.sidebar-bottom > p { margin: 8px 0 16px; color: var(--faint); font-size: 11px; line-height: 1.8; }
+.sidebar-bottom > small { display: block; margin-top: 10px; color: #a39ba9; font-size: 9px; letter-spacing: .3px; }
+.live-dot, .purple-dot { display: inline-block; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--purple); }
+.live-dot { width: 5px; height: 5px; margin: 0 5px 1px 0; }
+.reading-track { height: 3px; overflow: hidden; border-radius: 5px; background: #e7e1ef; }
+.reading-track > i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--purple); transition: width .12s linear; }
+main { min-width: 0; padding-top: 7px; }
+/* 锚点只由 html 的 scroll-padding-top 避开顶部栏，不叠加第二份偏移。 */
+.chapter { padding: 63px 0 65px; border-bottom: 1px solid var(--line); scroll-margin-top: 0; }
+.chapter-heading { display: flex; align-items: start; gap: 17px; margin-bottom: 21px; }
+.chapter-number { flex-shrink: 0; display: grid; place-items: center; width: 38px; height: 38px; margin-top: 3px; color: var(--purple); border: 1px solid #dfd6f0; border-radius: 10px; background: #f1ecfa; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chapter-kicker { margin: 0 0 7px; color: #9a90aa; font-size: 9px; font-weight: 600; line-height: 1.5; letter-spacing: 1.55px; }
+.section-intro { max-width: 790px; margin-bottom: 28px; color: var(--muted); font-size: 14px; line-height: 1.95; }
+
+/* ── 开篇：用留白建立阅读节奏，流程条负责一句话说明完整路径 ───────── */
+.hero { padding-top: 62px; padding-bottom: 46px; }
+.eyebrow { display: flex; align-items: center; gap: 8px; color: #8f80a6; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }
+.hero h1 { margin-top: 28px; font-size: clamp(48px, 5vw, 76px); font-weight: 650; line-height: 1.18; letter-spacing: -3px; }
+.hero h1 > span { color: var(--purple); font-weight: 550; }
+.hero-lede { margin-top: 26px; color: #6d6579; font-size: clamp(16px, 1.65vw, 21px); font-weight: 400; line-height: 1.85; letter-spacing: -.1px; }
+.hero-bottom { display: flex; align-items: end; justify-content: space-between; gap: 40px; margin-top: 32px; }
+.hero-bottom > p { max-width: 470px; color: #8b8493; font-size: 12px; line-height: 1.9; }
+.hero-bottom > .button { flex-shrink: 0; padding: 11px 18px; font-size: 12px; }
+.concept-ribbon { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 21px; margin-top: 40px; padding: 24px 27px; border: 1px solid #e3dce9; border-radius: 13px; background: linear-gradient(125deg, #f2edf8 0%, #f7f4f7 55%, #f3f1f9 100%); }
+.concept-ribbon > div { display: grid; grid-template-columns: 23px 1fr; gap: 2px 9px; align-items: center; }
+.ribbon-num { grid-row: span 2; align-self: start; padding-top: 1px; color: #ab99ca; font-size: 10px; font-weight: 600; }
+.concept-ribbon b { font-size: 13px; font-weight: 600; }
+.concept-ribbon small { color: #93879e; font-size: 10px; }
+.concept-ribbon > [data-icon] { color: #b8abc9; }
+.concept-ribbon > [data-icon] svg { width: 17px; }
+.document-note { display: flex; align-items: start; gap: 8px; margin-top: 19px; color: #a19aa8; font-size: 10px; line-height: 1.7; }
+.document-note [data-icon] { margin-top: 1px; }
+.document-note svg { width: 14px; height: 14px; }
+
+/* ── 演示公共外框：操作在上、动态画面在中、解释始终在下 ─────────────── */
+.demo { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.demo-topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 13px; min-height: 67px; padding: 14px 22px; border-bottom: 1px solid #efedf0; background: #fdfcfd; }
+.demo-tag { color: #968b9f; font-size: 10px; font-weight: 600; letter-spacing: .5px; }
+.demo-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.demo-caption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 16px 22px; border-top: 1px solid #ece8f2; color: #84728e; background: #f9f6fc; font-size: 11px; line-height: 1.9; }
+.demo-caption .text-button { flex-shrink: 0; }
+.annotation-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 23px; }
+.annotation-row p { color: #8d8594; font-size: 11px; line-height: 1.9; }
+.annotation-row b { display: block; margin-bottom: 5px; color: #62566e; font-size: 11px; font-weight: 650; }
+.rule-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 35px; margin-top: 29px; }
+.rule-columns h3 { margin-bottom: 10px; font-size: 14px; }
+.rule-columns p { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.95; }
+.key-rule { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 5px; margin-top: 21px; color: #8c8197; font-size: 12px; line-height: 1.9; }
+.key-rule > [data-icon] { align-self: start; margin: 3px 4px 0 0; color: var(--purple); }
+.key-rule svg { width: 16px; height: 16px; }
+.key-rule strong { color: #60506f; font-weight: 600; }
+.notice { display: flex; align-items: start; gap: 12px; margin-top: 20px; padding: 17px 19px; border: 1px solid #e5deed; border-radius: 11px; color: #81718d; background: #f3eef9; font-size: 12px; line-height: 1.9; }
+.notice > [data-icon] { margin-top: 3px; color: #987cc2; }
+.notice strong { color: #695078; font-weight: 600; }
+.rule-details { margin-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+summary { cursor: pointer; }
+.rule-details > summary { padding: 17px 0; color: #7a7284; font-size: 12px; }
+.rule-details > summary::marker { color: #b7abc4; font-size: 11px; }
+.rule-details > p { max-width: 820px; margin: 0 0 13px; line-height: 1.95; }
+.keyboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 24px; padding: 1px 0 19px; }
+.keyboard-grid p { display: flex; align-items: center; gap: 12px; font-size: 11px; }
+kbd { display: inline-block; padding: 4px 7px; border: 1px solid #e2dde7; border-radius: 5px; color: #6f617b; background: #fff; box-shadow: 0 2px 0 #ebe6f0; font: 10px/1.5 var(--font); white-space: nowrap; }
+.scene-label { display: flex; align-items: center; gap: 8px; color: #91859d; font-size: 10px; font-weight: 550; letter-spacing: .3px; }
+.scene-label > span { color: #b0a6b8; font-size: 9px; }
+.mini-node { position: relative; min-width: 0; padding: 11px; border: 1px solid #ded7e7; border-radius: 11px; background: #fff; box-shadow: 0 6px 22px rgb(59 44 85 / 6%); }
+.mini-node-label { display: flex; align-items: center; gap: 7px; margin-bottom: 11px; color: #655973; font-size: 11px; font-weight: 600; }
+.mini-node-label svg { width: 15px; height: 15px; }
+.fake-textarea { padding: 10px 11px; border: 1px solid #e8e3ee; border-radius: 7px; color: #9a8fa4; background: #faf8fd; font-size: 10px; line-height: 1.9; }
+.gui-options { display: flex; flex-wrap: wrap; gap: 5px; }
+.gui-options > span { padding: 3px 7px; border: 1px solid #e7e0ed; border-radius: 5px; color: #988aa4; background: #faf8fc; font-size: 9px; line-height: 1.7; }
+.port { position: absolute; z-index: 2; top: 50%; width: 9px; height: 9px; border: 2px solid #bca6e4; border-radius: 50%; background: #fff; transform: translateY(-50%); }
+.output-port { right: -5px; }
+.input-port { left: -5px; }
+.art-frame { overflow: hidden; aspect-ratio: 5 / 3; border-radius: 8px; background: #ddd5e9; }
+
+/* ── GUI 示意：节点使用相对尺寸，窄屏也能完整看到素材与编辑节点 ────── */
+.gui-mock { position: relative; height: 455px; overflow: hidden; color: #e0dce8; background-color: var(--canvas); background-image: radial-gradient(#39343f 1px, transparent 1px); background-size: 18px 18px; }
+.gui-top { position: absolute; z-index: 3; top: 0; left: 0; display: flex; align-items: center; gap: 12px; width: 100%; height: 47px; padding: 0 18px; border-bottom: 1px solid #33303c; background: #222128; font-size: 11px; }
+.mini-brand { color: #bca5f1; font-size: 18px; font-style: italic; font-weight: 750; }
+.gui-top b { font-size: 10px; font-weight: 500; }
+.tiny-chevron { margin-left: 5px; color: #7d748b; }
+.gui-save { margin-left: auto; color: #867b95; font-size: 9px; }
+.gui-avatar { display: grid; place-items: center; width: 23px; height: 23px; border: 1px solid #5a4a72; border-radius: 50%; color: #c9b6e6; background: #453650; font-size: 9px; }
+.gui-tools { position: absolute; z-index: 3; top: 50%; left: 15px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 9px; border: 1px solid #44394f; border-radius: 10px; background: #29252f; box-shadow: 0 5px 17px #11111566; transform: translateY(-50%); }
+.gui-tools > [data-icon] { color: #93849f; }
+.gui-tools svg { width: 16px; height: 16px; }
+.gui-tools .gui-tool-active { width: 26px; height: 26px; margin: -3px -5px; border-radius: 5px; color: #d6c3fb; background: #6c4eb1; }
+.tool-divider { width: 17px; height: 1px; background: #41364b; }
+.gui-empty { position: absolute; inset: 47px 0 0 45px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.empty-cross { display: grid; place-items: center; width: 50px; height: 50px; margin-bottom: 16px; border: 1px solid #54445d; border-radius: 14px; color: #b59cda; background: #342b3d; font-size: 25px; line-height: 1; }
+.gui-empty b { color: #d5c9df; font-size: 15px; font-weight: 550; }
+.gui-empty p { margin-top: 7px; color: #86768e; font-size: 10px; }
+.gui-empty > div:last-child { display: flex; gap: 9px; margin-top: 22px; }
+.gui-empty > div:last-child span { padding: 6px 15px; border: 1px solid #54435f; border-radius: 6px; color: #bfa8d4; background: #322839; font-size: 10px; }
+.gui-content { position: absolute; inset: 47px 0 0; opacity: 0; visibility: hidden; transition: opacity .3s; }
+.gui-mock:not([data-scene="empty"]) .gui-empty { display: none; }
+.gui-mock:not([data-scene="empty"]) .gui-content { opacity: 1; visibility: visible; }
+.gui-wire { position: absolute; top: 0; left: 0; width: 100%; height: 100%; fill: none; pointer-events: none; }
+.gui-wire path { stroke: #9b7bcf; stroke-width: 1.6; }
+.gui-node { position: absolute; overflow: visible; border: 1px solid #4d405c; border-radius: 9px; background: var(--canvas-card); box-shadow: 0 9px 32px #00000035; }
+.gui-node-title { display: flex; align-items: center; gap: 6px; min-height: 31px; padding: 8px 10px; color: #c8b9d3; font-size: 9px; line-height: 1.5; }
+.gui-node-title svg { width: 12px; height: 12px; color: #9c85b5; }
+.gui-source { top: 125px; left: 13%; width: 20%; max-width: 190px; }
+.gui-source > [data-art] { margin: 0 8px; overflow: hidden; aspect-ratio: 5 / 3; border-radius: 4px; }
+.gui-source small { display: block; padding: 8px 10px; color: #84758f; font-size: 8px; }
+/* 使用真实端口元素，让连线可以直接测量中心点，随节点尺寸准确对齐。 */
+.gui-port { position: absolute; top: 48%; width: 8px; height: 8px; border: 2px solid #a48acb; border-radius: 50%; background: #30283a; }
+.gui-output-port { right: -5px; }
+.gui-input-port { left: -5px; }
+.gui-generator { top: 29px; left: 45%; width: 37%; max-width: 300px; border-color: #9a78db; box-shadow: 0 0 0 2px #9b73d51c, 0 12px 35px #00000050; }
+.selected-label { margin-left: auto; color: #b097dc; font-size: 8px; }
+.gui-preview { position: relative; overflow: hidden; margin: 0 8px; aspect-ratio: 5 / 2.5; border-radius: 5px; background: #625479; }
+.gui-preview > [data-art] { height: 100%; transition: filter .3s; }
+.gui-settings { display: grid; gap: 7px; padding: 9px; }
+.tiny-reference { display: flex; align-items: center; gap: 7px; }
+.tiny-reference > [data-art] { display: block; width: 27px; height: 22px; overflow: hidden; border: 1px solid #675478; border-radius: 3px; }
+.tiny-reference small { color: #9381a4; font-size: 8px; }
+.gui-settings .fake-textarea { padding: 7px; border-color: #473b51; color: #b8a5c8; background: #24212c; font-size: 8px; }
+.gui-settings .gui-options > span { padding: 2px 5px; border-color: #4d405c; color: #ad97c0; background: #312939; font-size: 7px; }
+.fake-generate { padding: 7px; border-radius: 5px; color: #e5d7fd; background: #7d58bd; text-align: center; font-size: 9px; line-height: 1.5; }
+.gui-task-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.gui-task-actions > span:first-child { color: #f2e9ff; }
+.gui-task-actions .gui-cancel { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 3px 9px; border: 1px solid #d6c1f1; border-radius: 4px; color: #352342; background: #f3e9ff; font-size: inherit; font-weight: 650; line-height: 1.5; }
+.generating-pill { position: absolute; z-index: 2; right: 9px; bottom: 8px; display: none; padding: 3px 7px; border: 1px solid #c6afdf55; border-radius: 20px; color: #f1e8ff; background: #453252bb; font-size: 8px; }
+.gui-mock[data-scene="generating"] .gui-preview > [data-art] { filter: blur(7px); transform: scale(1.06); }
+.gui-mock[data-scene="generating"] .generating-pill { display: inline-block; }
+.gui-callout { position: absolute; display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid #cfb9f5; border-radius: 50%; color: #efe6fc; background: #815cb9; box-shadow: 0 0 0 5px #a87dd01a; font-size: 9px; font-weight: 650; }
+.callout-1 { top: 105px; left: 49px; }
+.callout-2 { top: 103px; left: 31%; }
+.callout-3 { top: 28px; left: 84%; }
+.gui-zoom { position: absolute; right: 16px; bottom: 13px; display: flex; align-items: center; gap: 10px; padding: 5px 9px; border: 1px solid #483c53; border-radius: 6px; color: #9a85aa; background: #28222f; font-size: 12px; }
+.gui-zoom span { font-size: 8px; }
+.gui-zoom svg { width: 12px; height: 12px; }
+
+/* 扫光只在明确的生成状态显示，等待模型时不会冒充生成进度。 */
+.scan-beam { position: absolute; z-index: 1; inset: 0 auto 0 -35%; display: none; width: 35%; pointer-events: none; background: linear-gradient(90deg, transparent 0%, #eee5ff0a 65%, #f6eaff66 98%, #fff8ffbb 100%); border-right: 2px solid #fff3ffbd; box-shadow: 12px 0 35px #e8ceff22; animation: scan-across 2.2s linear infinite; }
+.gui-mock[data-scene="generating"] .scan-beam, .is-generating .scan-beam { display: block; }
+@keyframes scan-across { from { left: -35%; } to { left: 105%; } }
+
+/* ── 创作故事线：当前步骤的图文同步，已完成步骤只用较淡标记 ─────────── */
+.workflow-story { margin-top: 35px; padding: 22px 24px 0; border: 1px solid #e5dfec; border-radius: 13px; background: #f6f3fa; }
+.story-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.story-toolbar h3 { color: #6a5a79; font-size: 13px; }
+.story-toolbar > div { display: flex; gap: 6px; }
+.story-toolbar .button { min-height: 29px; padding: 5px 9px; font-size: 10px; }
+#story-track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; margin: 23px 0 20px; }
+.story-step { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 88px; padding: 10px 5px; border: 1px solid #e5ddeb; border-radius: 9px; color: #a495b0; background: #fffc; text-align: center; font-size: 10px; transition: color .2s, border-color .2s, background .2s, transform .2s; }
+.story-step > svg, .story-step > [data-icon] { width: 20px; height: 20px; margin-bottom: 3px; }
+.story-step b, .story-step strong { font-size: 10px; font-weight: 550; }
+.story-step .step-title { font-size: 10px; font-weight: 600; }
+.story-step .step-subtitle { color: #92819f; font-size: 8px; line-height: 1.6; }
+.story-step small, .story-step .step-number { font-size: 8px; color: #b1a1c0; }
+.story-step.active, .story-step.selected { color: var(--purple-deep); border-color: #ab8fd4; background: #ede4fa; box-shadow: 0 3px 11px #8567ad10; transform: translateY(-3px); }
+.story-step.complete, .story-step.completed { color: #9381a6; border-color: #d6c9e3; background: #f7f1ff; }
+.story-description { display: flex; align-items: baseline; gap: 14px; min-height: 61px; padding: 15px 0; border-top: 1px solid #e4daed; }
+#story-index { flex-shrink: 0; color: #9c83bc; font-size: 10px; font-variant-numeric: tabular-nums; }
+#story-copy { color: #85728f; font-size: 11px; line-height: 1.8; }
+
+/* ── 三层内容与引用示意：状态变化以边框、背景和文字共同表达 ─────────── */
+.three-layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 26px 18px; }
+.layer-panel { display: flex; flex-direction: column; min-width: 0; padding: 0 18px; border-right: 1px solid #eee8f2; transition: background .3s, box-shadow .3s; }
+.layer-panel:last-child { border: 0; }
+.layer-label { align-self: start; display: inline-block; margin-bottom: 10px; padding: 3px 7px; border-radius: 5px; color: #a38bb9; background: #f4eef9; font-size: 8px; letter-spacing: .4px; }
+.layer-panel h3 { margin-bottom: 17px; color: #655672; font-size: 13px; }
+.layer-panel h3 em { float: right; padding: 1px 6px; border: 1px solid #dfd2ed; border-radius: 5px; color: #a58bb7; font-size: 9px; line-height: 1.8; }
+.layer-panel > small { display: block; margin-top: auto; padding-top: 18px; color: #b1a2b9; font-size: 9px; }
+.layer-panel.active, .layer-panel.is-changed, .layer-panel.changed, .layer-panel.highlight, .layer-panel.is-dirty { border-radius: 8px; background: #f5effc; box-shadow: 0 0 0 7px #f5effc; }
+.setting-text { min-height: 71px; margin-bottom: 12px; padding: 10px; border: 1px solid #e8deef; border-radius: 6px; color: #8b729c; background: #fbf9fd; font-size: 11px; line-height: 1.85; }
+.mini-setting { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-top: 7px; font-size: 9px; line-height: 1.7; }
+.mini-setting > span { color: #b7a6c1; }
+.mini-setting > b { color: #8d769f; font-size: 9px; font-weight: 450; }
+.layer-panel .art-frame { width: 100%; }
+#draft-record-text { color: #9c88a9; font-size: 11px; line-height: 1.9; }
+.record-stamp { display: flex; align-items: center; gap: 5px; margin-top: 16px; color: #ad9cb8; font-size: 9px; }
+.record-stamp svg { width: 13px; height: 13px; }
+.connection-scene { display: grid; grid-template-columns: minmax(0, 180px) minmax(60px, 1fr) minmax(0, 240px); align-items: center; padding: 37px 52px; background-image: radial-gradient(#e7dfef 1px, transparent 1px); background-size: 15px 15px; }
+.source-mini > [data-art] { overflow: hidden; aspect-ratio: 5 / 3; border-radius: 6px; }
+.connection-bridge { position: relative; height: 80px; }
+.connection-bridge svg { width: 100%; height: 80px; overflow: visible; fill: none; }
+.demo-connection-line { stroke: #dbd2e6; stroke-width: 2; stroke-dasharray: 4 5; transition: stroke .25s; }
+.connection-scene:not(.is-connected) .demo-connection-line { visibility: hidden; }
+.connection-bridge > span { position: absolute; top: 45px; left: 50%; color: #c1b4ca; font-size: 9px; white-space: nowrap; transform: translateX(-50%); }
+.reference-well { display: flex; align-items: center; justify-content: center; min-height: 66px; margin-bottom: 9px; border: 1px dashed #e1d4ec; border-radius: 7px; color: #b8a6c5; background: #fcf9ff; font-size: 9px; }
+.reference-well > svg[role="img"] { width: 70px; height: 43px; border-radius: 4px; }
+.reference-well .reference-thumb { width: 70px; height: 43px; overflow: hidden; border-radius: 4px; }
+.reference-well .reference-art { flex: 0 0 60px; display: block; width: 60px; height: 36px; }
+.reference-well > span:last-child { color: #9679a6; font-size: 9px; }
+.connection-scene.is-connected .demo-connection-line { stroke: #9d77ce; stroke-dasharray: none; }
+.connection-scene.is-connected .connection-bridge > span { color: #a282bd; }
+.connection-scene.is-connected .reference-well { justify-content: start; gap: 9px; padding: 8px; border-style: solid; background: #f7f0fd; }
+.connection-scene.is-connected .port { border-color: #a17acb; background: #d5bbea; }
+
+/* ── 视频输入：来源素材与已引用素材使用不同的视觉层次 ──────────────── */
+.video-scene { display: grid; grid-template-columns: minmax(140px, .7fr) minmax(0, 1.3fr); align-items: center; gap: 40px; padding: 30px 40px; background: #fcfafc; }
+.video-origin > small { display: block; margin-top: 13px; color: #b5a6bf; font-size: 10px; }
+#video-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.source-card, .video-source { position: relative; min-width: 0; padding: 6px; border: 1px solid #e4d9ed; border-radius: 7px; background: #fff; transition: opacity .2s, border-color .2s; }
+.source-card svg[role="img"], .video-source svg[role="img"] { aspect-ratio: 5 / 3; height: auto; overflow: hidden; border-radius: 4px; }
+.source-card > span, .source-card > small, .video-source > span, .video-source > small { display: block; margin-top: 4px; color: #a08aad; font-size: 8px; text-align: center; }
+.source-card.is-connected, .source-card.active, .video-source.is-connected, .video-source.active { border-color: #ba99d6; background: #f6effb; }
+.source-card:not(.active):not(.is-connected), .video-source:not(.active):not(.is-connected) { opacity: .75; }
+.source-card.is-unused { opacity: .5; border-style: dashed; }
+.video-node { min-width: 0; padding: 17px; border: 1px solid #dccce8; border-radius: 11px; background: #fff; box-shadow: 0 8px 24px #8c65970c; }
+.video-mode-switch { width: 100%; margin-bottom: 17px; }
+.video-mode-switch > button { flex: 1; }
+#video-inputs { min-height: 112px; margin-bottom: 13px; }
+.frame-pair, .keyframe-inputs, .keyframe-slots { display: grid; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); align-items: center; gap: 9px; }
+.frame-slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 92px; overflow: hidden; padding: 7px; border: 1px solid #dac8e8; border-radius: 8px; color: #9985a6; background: #faf6fd; font-size: 10px; }
+.frame-slot.is-empty { border-style: dashed; background: #fdfaff; }
+.frame-slot.filled, .frame-slot.is-filled { border-style: solid; background: #f5edfc; }
+.frame-slot > svg[role="img"], .frame-slot .frame-art { width: 100%; height: auto; aspect-ratio: 5 / 3; overflow: hidden; border-radius: 4px; }
+.frame-slot > span, .frame-slot > small, .frame-slot > b, .frame-label { display: block; margin-top: 6px; color: #9b7dab; font-size: 9px; font-weight: 500; }
+.frame-slot > .frame-label { display: flex; align-items: center; justify-content: space-between; align-self: stretch; gap: 5px; min-height: 22px; margin: 0 0 6px; }
+.frame-slot.is-empty .frame-art > span { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 7px; min-height: 60px; color: #baa4c9; }
+.frame-slot.is-empty .frame-art small { font-size: 8px; }
+.frame-empty, .empty-slot { display: grid; place-items: center; width: 100%; min-height: 45px; color: #cfbddb; font-size: 18px; }
+.swap-button { display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 31px; padding: 6px; border: 1px solid #e3d3ed; border-radius: 50%; color: #aa88bf; background: #fff; }
+.swap-button:hover:not(:disabled) { color: var(--purple); background: #f2e8fa; }
+.swap-button svg { width: 16px; height: 16px; }
+.reference-grid, .reference-inputs, .reference-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.reference-item { min-width: 0; padding: 5px; border: 1px solid #dfcee9; border-radius: 6px; background: #fbf7ff; }
+.reference-item svg[role="img"] { height: auto; aspect-ratio: 5 / 3; border-radius: 3px; }
+.reference-item > span, .reference-item > small { display: block; margin-top: 5px; color: #b094c1; font-size: 8px; text-align: center; }
+.reference-art { overflow: hidden; aspect-ratio: 5 / 3; border-radius: 4px; }
+.reference-label { display: flex; align-items: center; justify-content: space-between; gap: 3px; margin-top: 5px; color: #8c719e; font-size: 8px; }
+.reference-item > .reference-label { min-height: 22px; margin: 0 0 5px; }
+.empty-reference { grid-column: 1 / -1; padding: 20px 8px; color: #a08aae; font-size: 10px; text-align: center; }
+.remove-reference { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 3px; border: 1px solid #e4d4ee; border-radius: 50%; color: #8e719f; background: #fff; font-size: 12px; line-height: 1; }
+.remove-reference:hover:not(:disabled) { border-color: #c998b1; color: #9e5676; background: #fff2f7; }
+.remove-reference svg { width: 11px; height: 11px; }
+.frame-slot > .remove-reference { position: absolute; top: 4px; right: 4px; }
+.video-node > .gui-options { margin-top: 10px; }
+
+/* ── 历史牌堆：使用叠层表达保留历史，不把翻牌误画成覆盖原图 ────────── */
+.counter { min-width: 35px; color: #9e89b1; text-align: center; font-size: 10px; font-variant-numeric: tabular-nums; }
+.deck-scene { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(70px, .55fr) minmax(0, .85fr); align-items: center; gap: 16px; padding: 36px 48px 31px; background: #fcfafc; }
+.deck-source > .scene-label { margin-bottom: 24px; }
+.card-deck { position: relative; isolation: isolate; max-width: 300px; margin: 0 12px; aspect-ratio: 5 / 3; }
+.card-back { position: absolute; z-index: -1; inset: 0; border: 1px solid #d1bfdf; border-radius: 9px; background: #eee5f7; }
+.card-back.back-one { transform: translate(5px, -7px) rotate(3deg); }
+.card-back.back-two { background: #e6d7f0; transform: translate(-6px, -12px) rotate(-4deg); }
+.card-front { position: relative; height: 100%; overflow: hidden; border: 5px solid #fff; border-radius: 9px; box-shadow: 0 6px 18px #6751791a; }
+.card-front svg { border-radius: 5px; }
+.card-front.is-changing { animation: card-choose .35s ease-out; }
+@keyframes card-choose { from { opacity: .3; transform: translateY(6px) rotate(1deg); } to { opacity: 1; transform: translateY(0); } }
+.output-label { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 13px; color: #a58bb7; font-size: 9px; }
+.output-label > i { width: 4px; height: 4px; border-radius: 50%; background: #aa83c3; }
+.output-label > b { margin-left: 3px; color: #9570b2; font-weight: 600; }
+.deck-arrow { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 26px; color: #b28ccc; }
+.deck-arrow svg { width: 42px; }
+.deck-arrow small { color: #b8a2c5; font-size: 9px; text-align: center; }
+.deck-downstream > .scene-label { margin-bottom: 13px; }
+.downstream-thumb { overflow: hidden; aspect-ratio: 5 / 3; border: 5px solid #fff; border-radius: 8px; box-shadow: 0 0 0 1px #e4d8eb; }
+.deck-downstream > .muted { margin-top: 12px; color: #ad98bb; font-size: 9px; line-height: 1.85; }
+.extracted-panel { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 19px; margin: 0 27px 24px; padding: 18px; border: 1px solid #d3c0e7; border-radius: 10px; color: #9272aa; background: #f4ecfb; animation: enter-panel .25s ease-out; }
+.extracted-panel h3, .extracted-panel h4 { margin: 0 0 7px; color: #7e5b98; font-size: 12px; }
+.extracted-panel p { margin: 4px 0; color: #a188b3; font-size: 10px; line-height: 1.9; }
+.extracted-panel small { color: #ae96bc; font-size: 9px; }
+.extracted-panel .extracted-art, .extracted-panel > svg[role="img"] { overflow: hidden; width: 100%; height: auto; aspect-ratio: 5 / 3; border: 4px solid #fff; border-radius: 7px; }
+.extracted-panel .fixed-input, .fixed-reference { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; padding: 6px 8px; border: 1px solid #decdea; border-radius: 6px; background: #fffa; font-size: 9px; }
+.fixed-input svg[role="img"], .fixed-reference svg[role="img"] { width: 41px; height: 25px; border-radius: 3px; }
+.extracted-copy { min-width: 0; }
+.extracted-input { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #dfcdea; color: #88659c; font-size: 9px; }
+.extracted-input > svg[role="img"], .extracted-input > .art-frame { flex-shrink: 0; width: 51px; height: 31px; overflow: hidden; border-radius: 4px; }
+@keyframes enter-panel { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+/* ── 任务时间轴：当前输入和本次提交快照同时可见 ───────────────────── */
+#task-timeline { display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 23px 35px 0; }
+.timeline-step, .task-step { position: relative; flex: 1; min-width: 0; padding: 0 8px 11px; border: 0; border-bottom: 2px solid #eee5f4; color: #b8a2c8; background: transparent; text-align: center; font-size: 10px; line-height: 1.7; transition: border-color .25s, color .25s; }
+.timeline-step > span, .task-step > span, .timeline-step > i, .task-step > i { display: grid; place-items: center; width: 18px; height: 18px; margin: 0 auto 6px; border: 1px solid #e7d7ef; border-radius: 50%; color: #bb9dcc; background: #faf5fd; font-size: 8px; font-style: normal; }
+.timeline-step.active, .timeline-step.selected, .task-step.active, .task-step.selected { border-color: #ae83cc; color: #9463b4; font-weight: 650; }
+.timeline-step.active > span, .task-step.active > span, .timeline-step.active > i, .task-step.active > i { border-color: #bb91d4; color: #fff; background: #aa7cc5; }
+.timeline-step.complete, .timeline-step.completed, .task-step.complete, .task-step.completed { border-color: #d3b6e2; color: #a484b6; }
+.task-body { display: grid; grid-template-columns: minmax(130px, .7fr) 40px minmax(0, 1.3fr); align-items: center; gap: 18px; padding: 28px 37px 25px; }
+.task-inputs > .scene-label { justify-content: space-between; margin-bottom: 9px; }
+.task-inputs > .scene-label b { color: #b08bc8; font-size: 9px; }
+.task-input-art { overflow: hidden; aspect-ratio: 5 / 3; border: 4px solid #fff; border-radius: 8px; box-shadow: 0 0 0 1px #e1d1ec; }
+.task-inputs > .button { width: 100%; margin-top: 11px; padding-inline: 6px; font-size: 10px; }
+.snapshot-pill { display: flex; align-items: start; gap: 5px; margin-top: 12px; color: #b098c0; font-size: 9px; line-height: 1.7; }
+.snapshot-pill > [data-icon] { margin-top: 2px; }
+.snapshot-pill svg { width: 12px; height: 12px; }
+.task-arrow { color: #c6aad9; }
+.task-arrow svg { width: 30px; height: 24px; }
+.task-output { min-width: 0; }
+.task-preview { position: relative; overflow: hidden; min-height: 200px; aspect-ratio: 5 / 3; border: 1px solid #d7c5e4; border-radius: 10px; background: #4b3c5d; }
+#task-preview-art { position: absolute; inset: 0; transition: filter .35s, transform .35s; }
+.task-preview-overlay { position: absolute; z-index: 2; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px; padding: 15px; color: #fff4ff; background: linear-gradient(0deg, #30213d77, #30213d22); text-align: center; }
+.task-preview-overlay > b { font-size: 12px; font-weight: 550; text-shadow: 0 1px 6px #26122f66; }
+.task-preview-overlay > small { max-width: 260px; color: #eddbf7; font-size: 9px; text-shadow: 0 1px 5px #26122f88; }
+.task-status-icon { display: inline-flex; align-items: center; justify-content: center; min-height: 26px; margin-bottom: 5px; color: #efdbff; }
+.task-status-icon svg { width: 25px; height: 25px; }
+.task-preview.is-generating #task-preview-art, .is-generating #task-preview-art { filter: blur(8px); transform: scale(1.05); }
+.task-preview.is-generating .task-preview-overlay { background: #49315b33; }
+.task-preview.is-complete .task-preview-overlay, .task-preview.is-success .task-preview-overlay { justify-content: end; padding: 15px; background: linear-gradient(0deg, #28173499, transparent 60%); }
+.task-preview[data-state="generating"] #task-preview-art { filter: blur(8px); transform: scale(1.05); }
+.task-preview[data-state="generating"] .scan-beam { display: block; }
+.task-preview[data-state="success"] .task-preview-overlay { top: auto; align-items: start; gap: 2px; min-height: 60px; padding: 19px 13px 10px; background: linear-gradient(0deg, #281734b3, #28173466 65%, transparent); text-align: left; }
+.task-preview[data-state="success"] .task-status-icon { display: none; }
+.task-preview[data-state="failed"] .task-preview-overlay { background: #5c2c4d8c; }
+.task-preview[data-state="cancelled"] .task-preview-overlay { background: #3c354366; }
+.task-extra-controls { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-top: 3px; }
+.task-extra-controls .text-button { font-size: 9px; }
+
+/* ── A → B → C：让输入、成品和差异状态同时出现在节点内 ───────────── */
+#chain-scene { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px minmax(0, 1fr); align-items: center; gap: 10px; padding: 31px 28px; background-image: radial-gradient(#eee4f4 1px, transparent 1px); background-size: 15px 15px; }
+.chain-node { position: relative; min-width: 0; padding: 13px; border: 1px solid #e2d3ec; border-radius: 10px; background: #fff; box-shadow: 0 4px 18px #7e50960c; transition: border-color .25s, box-shadow .25s; }
+.chain-node h3, .chain-node h4 { margin: 0 0 13px; color: #7f6591; font-size: 11px; }
+.chain-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; color: #775889; font-size: 11px; font-weight: 600; }
+.chain-heading > span { font-size: 9px; font-weight: 450; }
+.chain-node .mini-node-label { margin-bottom: 12px; }
+.chain-node .chain-label, .chain-node > small { display: block; margin: 8px 0 5px; color: #ad95bd; font-size: 8px; }
+.chain-node .chain-art { overflow: hidden; aspect-ratio: 5 / 3; border-radius: 5px; background: #eee3f5; }
+.chain-node .chain-input, .chain-node .chain-output { color: #9b7cae; font-size: 9px; line-height: 1.8; }
+.chain-node .chain-input { min-height: 28px; margin-bottom: 7px; }
+.chain-node .chain-output { margin-top: 8px; }
+.chain-node > svg[role="img"] { height: auto; aspect-ratio: 5 / 3; overflow: hidden; border-radius: 5px; }
+.chain-node p { margin-top: 9px; color: #b099c0; font-size: 9px; line-height: 1.7; }
+.chain-node.is-dirty { border-color: #cdb080; box-shadow: 0 0 0 3px #f4e8d84d; }
+.chain-node.is-generating .chain-art { filter: blur(5px); }
+.chain-status { min-height: 30px; margin-top: 10px; padding: 6px 7px; border-radius: 5px; color: #84718f; background: #f8f3fb; font-size: 8px; line-height: 1.7; }
+.chain-node.is-dirty .chain-status { color: #92703e; background: var(--amber-soft); }
+.chain-node.is-generating .chain-status { color: #785795; background: #f1e7fa; }
+.chain-node .dirty-badge, .dirty-badge { display: inline-block; margin-top: 9px; padding: 4px 6px; border: 1px solid #eddcbc; border-radius: 5px; color: #af8b52; background: var(--amber-soft); font-size: 8px; line-height: 1.6; }
+.chain-node .clean-badge { display: inline-block; margin-top: 9px; padding: 4px 6px; border-radius: 5px; color: #86a494; background: #eff6f1; font-size: 8px; }
+.chain-arrow { display: flex; align-items: center; flex-direction: column; gap: 7px; color: #c4a2d9; }
+.chain-arrow svg { width: 30px; height: 20px; }
+.chain-arrow small, .chain-arrow > span { color: #bda5cb; font-size: 8px; text-align: center; line-height: 1.5; }
+.chain-arrow.active { color: #a377c1; }
+
+/* ── 保存示意：重开页面的效果只改变本章，不模拟真实网络状态 ────────── */
+.save-scene { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(170px, .8fr); align-items: center; gap: 27px; padding: 30px; }
+.browser-frame { overflow: hidden; border: 1px solid #dfcfe9; border-radius: 9px; box-shadow: 0 5px 20px #804f9809; }
+.browser-toolbar { display: flex; align-items: center; gap: 4px; height: 31px; padding: 0 10px; border-bottom: 1px solid #e8dcf0; background: #faf6fc; }
+.browser-toolbar > i { width: 5px; height: 5px; border-radius: 50%; background: #d9c8e5; }
+.browser-toolbar > i:first-child { background: #dbb7c4; }
+.browser-toolbar > i:nth-child(2) { background: #ddcfaa; }
+.browser-toolbar > i:nth-child(3) { background: #b9d1c1; }
+.browser-toolbar > span { margin-left: 7px; color: #ad91bd; font-size: 8px; }
+.browser-toolbar > b { margin-left: auto; color: #9aaf9f; font-size: 7px; font-weight: 500; }
+.mini-canvas { position: relative; height: 190px; overflow: hidden; background-color: #f5effa; background-image: radial-gradient(#e3d4ec 1px, transparent 1px); background-size: 11px 11px; transition: opacity .3s, filter .3s; }
+.save-node { position: absolute; top: 33px; left: 32px; width: 130px; overflow: hidden; padding: 5px; border: 1px solid #d8c4e7; border-radius: 6px; background: #fff; box-shadow: 0 3px 10px #9664ac12; transition: left .6s ease, top .6s ease, transform .6s ease; }
+.save-node > [data-art] { overflow: hidden; aspect-ratio: 5 / 3; border-radius: 3px; }
+.save-node > span { display: block; padding: 4px 2px 0; color: #a280b8; font-size: 8px; }
+.save-note { position: absolute; right: 10px; bottom: 10px; left: 10px; color: #b5a0c4; font-size: 8px; text-align: right; }
+.mini-canvas.is-reloading { opacity: .25; filter: blur(4px); }
+.mini-canvas.is-reloading .save-node { opacity: 0; }
+.is-reloading .mini-canvas { opacity: .25; filter: blur(4px); }
+.save-node.is-edited { top: 54px; left: 43%; }
+.is-saving #save-status, #save-status.is-saving { color: #b99a66; }
+.is-saved #save-status, #save-status.is-saved { color: #7f9f87; }
+.save-checklist h3 { margin-bottom: 14px; color: #967aa7; font-size: 12px; }
+.save-checklist > p { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #af94bf; font-size: 10px; }
+.save-checklist svg { width: 13px; height: 13px; color: #ba9dcd; }
+
+/* ── 范围、验收与全文索引：规则可逐条核对，长表格留在自身容器滚动 ──── */
+.scope-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 27px; }
+.scope-grid > div { padding: 23px; border: 1px solid #e5dced; border-radius: 12px; background: #fff9; }
+.scope-grid > div:first-child { border-color: #dbcee9; background: #f3edf9; }
+.scope-label { display: inline-block; margin-bottom: 12px; padding: 3px 8px; border-radius: 5px; font-size: 9px; }
+.scope-label.current { color: #9170ad; background: #e9dcf6; }
+.scope-label.later { color: #b0a0ba; background: #f1ebf5; }
+.scope-grid h3 { margin-bottom: 13px; color: #7c638e; font-size: 14px; }
+.scope-grid p { margin-top: 10px; color: #a58db4; font-size: 11px; line-height: 1.95; }
+.review-title { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin: 33px 0 15px; color: #7d648f; font-size: 14px; }
+.review-title > span { color: #b7a3c3; font-size: 9px; font-weight: 400; }
+#acceptance-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.acceptance-item { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 53px; padding: 12px 14px; border: 1px solid #e7deee; border-radius: 8px; color: #9d81af; background: #fff; text-align: left; font-size: 11px; line-height: 1.75; transition: background .2s, border-color .2s, transform .2s; }
+.acceptance-item:hover { border-color: #c5acd9; background: #f6eefc; transform: translateY(-1px); }
+.acceptance-item > span:first-child, .acceptance-number { flex-shrink: 0; display: grid; place-items: center; width: 23px; height: 23px; border-radius: 6px; color: #b39bc5; background: #f5edf9; font-size: 9px; font-variant-numeric: tabular-nums; }
+.acceptance-item > [data-icon]:last-child, .acceptance-item > svg:last-child { width: 14px; height: 14px; margin-left: auto; color: #c1a7d1; }
+.acceptance-item b, .acceptance-item strong { color: #9777ab; font-size: 11px; font-weight: 500; }
+.acceptance-item small { display: block; margin-top: 3px; color: #b4a0c0; font-size: 9px; }
+.acceptance-copy { min-width: 0; }
+.readability-note { display: flex; align-items: start; gap: 15px; margin-top: 25px; padding: 23px; border: 1px solid #e2d5ec; border-radius: 11px; background: #efe7f7; }
+.readability-note > [data-icon] { margin-top: 3px; color: #ae8ac5; }
+.readability-note h3 { margin-bottom: 7px; color: #8d689f; font-size: 13px; }
+.readability-note p { color: #a185b3; font-size: 11px; line-height: 1.95; }
+.reference-toolbar { display: flex; gap: 8px; margin: 25px 0 20px; }
+#full-spec { min-width: 0; color: #776381; font-size: 12px; line-height: 1.95; }
+#full-spec > p { margin: 12px 0; }
+#full-spec details, .spec-section { margin: 9px 0; overflow: hidden; border: 1px solid #e5d9ee; border-radius: 9px; background: #fffc; }
+#full-spec details > summary, .spec-section > summary { padding: 14px 18px; color: #90729f; background: #faf6fd; font-size: 12px; font-weight: 550; }
+#full-spec details > summary::marker { color: #b99acb; font-size: 10px; }
+#full-spec details[open] > summary { margin-bottom: 15px; border-bottom: 1px solid #eadef1; }
+#full-spec details > :not(summary) { margin-right: 20px; margin-left: 20px; }
+#full-spec details > :last-child { margin-bottom: 20px; }
+#full-spec h1 { margin: 22px 0 18px; color: #735786; font-size: 22px; }
+#full-spec h2 { margin: 24px 0 13px; color: #8c6a9e; font-size: 18px; }
+#full-spec h3 { margin: 22px 0 10px; color: #997aaa; font-size: 14px; }
+#full-spec p { margin-top: 10px; margin-bottom: 12px; color: #796584; }
+#full-spec strong { color: #876493; font-weight: 600; }
+#full-spec ul, #full-spec ol { padding-left: 22px; color: #796584; }
+#full-spec li { margin: 6px 0; }
+#full-spec .table-wrap, #full-spec .table-scroll, #full-spec .spec-table-wrap { max-width: 100%; overflow-x: auto; margin-top: 15px; margin-bottom: 18px; border: 1px solid #e8daef; border-radius: 6px; }
+#full-spec table { width: 100%; margin: 14px 0 19px; border-collapse: collapse; color: #796584; font-size: 10px; line-height: 1.85; }
+#full-spec .table-wrap table, #full-spec .table-scroll table, #full-spec .spec-table-wrap table { margin: 0; }
+#full-spec th { padding: 10px 12px; border: 1px solid #e6d8ef; color: #a180b3; background: #f5edf9; text-align: left; font-weight: 550; }
+#full-spec td { padding: 10px 12px; border: 1px solid #ece2f2; vertical-align: top; }
+#full-spec tr:nth-child(even) td { background: #fdfaff; }
+#full-spec code { padding: 2px 4px; border-radius: 3px; color: #9872a9; background: #f3eaf8; font-size: .9em; }
+#full-spec pre { overflow-x: auto; padding: 15px; border: 1px solid #e7d6f1; border-radius: 6px; background: #f8f1fb; }
+#full-spec a { color: #9c71b6; text-decoration: underline; text-underline-offset: 3px; }
+footer { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 40px 0 50px; }
+footer .brand { gap: 7px; color: #a98db9; font-size: 13px; }
+footer .brand-mark { width: 22px; height: 23px; border-radius: 6px; background: #c2aad0; font-size: 15px; }
+footer > p { margin-left: auto; color: #b19ac0; font-size: 9px; line-height: 1.8; text-align: right; }
+footer > p > span { color: #c1afcc; font-size: 8px; }
+footer .text-button { color: #b49bc4; font-size: 10px; }
+.noscript-notice { position: fixed; z-index: 100; right: 15px; bottom: 15px; left: 15px; padding: 15px; border: 1px solid #cbb3de; border-radius: 9px; color: #765083; background: #f6edfc; text-align: center; font-size: 12px; box-shadow: 0 3px 20px #50305b33; }
+
+/* 小尺寸说明文字也要能舒适阅读；浅色只留给装饰线和不可用状态。 */
+.scene-label, .layer-panel > small, .record-stamp, .video-origin > small,
+.deck-downstream > .muted, .deck-arrow small, .snapshot-pill,
+.save-checklist > p, .scope-grid p, .readability-note p { color: #85708f; }
+.scope-grid h3, .readability-note h3, .review-title { color: #70547e; }
+.acceptance-item, .acceptance-item b, .acceptance-item strong { color: #80618e; }
+.acceptance-item small { color: #927b9d; }
+.source-card > span, .source-card > small, .video-source > span,
+.video-source > small, .frame-slot > span, .frame-slot > small,
+.frame-slot > b, .frame-label, .reference-item > span, .reference-item > small { color: #8a709b; }
+
+/* ── 笔记本与平板：先收间距，再把目录改成可横向滚动的章节条 ──────── */
+@media (min-width: 1440px) {
+  .page-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 76px; padding-right: 52px; }
+  .hero { padding-top: 73px; }
+  .gui-mock { height: 485px; }
+  .gui-generator { top: 37px; }
+  .gui-source { top: 141px; }
+}
+@media (max-width: 1180px) {
+  .page-layout { grid-template-columns: 190px minmax(0, 1fr); gap: 32px; padding-right: 30px; padding-left: 23px; }
+  .topbar { padding-right: 28px; padding-left: 28px; }
+  .sidebar { padding-top: 33px; }
+  .nav-link { gap: 8px; padding-left: 8px; font-size: 11px; }
+  .hero h1 { font-size: 62px; }
+  .hero-bottom { gap: 22px; }
+  .concept-ribbon { gap: 12px; padding: 20px 18px; }
+  .concept-ribbon > div { grid-template-columns: 1fr; gap: 3px; }
+  .ribbon-num { grid-row: auto; }
+  .concept-ribbon b { font-size: 11px; }
+  .concept-ribbon small { font-size: 9px; }
+  .demo-topbar { padding: 13px 18px; }
+  .connection-scene { padding: 31px; }
+  .video-scene { gap: 23px; padding: 26px; }
+  .deck-scene { gap: 12px; padding: 33px 28px 26px; }
+  .task-body { grid-template-columns: minmax(110px, .7fr) 25px minmax(0, 1.3fr); gap: 11px; padding: 25px; }
+  .task-preview { min-height: 175px; }
+  .save-scene { gap: 19px; padding: 25px; }
+  #chain-scene { grid-template-columns: minmax(0, 1fr) 23px minmax(0, 1fr) 23px minmax(0, 1fr); gap: 6px; padding: 25px 20px; }
+  .chain-node { padding: 10px; }
+  .three-layers { padding-right: 10px; padding-left: 10px; }
+  .layer-panel { padding-right: 12px; padding-left: 12px; }
+}
+@media (max-width: 900px) {
+  :root { --header-height: 65px; }
+  .topbar { padding: 0 24px; }
+  .edition { display: none; }
+  .page-layout { display: block; padding: 0 30px; }
+  .sidebar { z-index: 20; top: var(--header-height); width: calc(100% + 60px); height: auto; margin: 0 -30px; padding: 0 23px; border-bottom: 1px solid var(--line); background: rgb(248 247 244 / 97%); overflow: visible; }
+  .sidebar-label, .sidebar-bottom { display: none; }
+  #chapter-nav { flex-direction: row; gap: 5px; overflow-x: auto; padding: 9px 1px; scrollbar-width: none; }
+  #chapter-nav::-webkit-scrollbar { display: none; }
+  .nav-link { flex-shrink: 0; gap: 7px; min-height: 32px; padding: 6px 10px; font-size: 10px; }
+  .nav-link > span { font-size: 8px; }
+  html { scroll-padding-top: 140px; }
+  .chapter { padding-top: 49px; padding-bottom: 48px; scroll-margin-top: 0; }
+  .hero { padding-top: 45px; }
+  .hero h1 { font-size: 62px; }
+  .hero-lede { font-size: 19px; }
+  .concept-ribbon > div { grid-template-columns: 20px 1fr; }
+  .ribbon-num { grid-row: span 2; }
+  .gui-mock { height: 450px; }
+  .gui-generator { top: 28px; }
+  .gui-source { top: 123px; }
+}
+
+/* ── 手机：保持文档阅读顺序，示意改为纵向关系，不缩成不可读截图 ────── */
+@media (max-width: 600px) {
+  :root { --header-height: 60px; }
+  body { font-size: 14px; }
+  .topbar { gap: 8px; padding: 0 16px; }
+  .brand { gap: 7px; font-size: 14px; }
+  .brand-mark { width: 26px; height: 28px; border-radius: 7px; font-size: 19px; }
+  .brand-divider { margin: 0 5px; }
+  .brand-sub { font-size: 10px; }
+  .top-actions { gap: 3px; }
+  .top-actions .text-button { gap: 4px; padding: 5px; font-size: 9px; }
+  .top-actions .text-button svg { width: 13px; height: 13px; }
+  .page-layout { padding: 0 18px; }
+  .sidebar { width: calc(100% + 36px); margin: 0 -18px; padding: 0 13px; }
+  #chapter-nav { padding: 8px 1px; }
+  .chapter { padding-top: 39px; padding-bottom: 39px; }
+  .hero { padding-top: 38px; }
+  .eyebrow { font-size: 8px; letter-spacing: 1.2px; }
+  .hero h1 { margin-top: 24px; font-size: 47px; letter-spacing: -2px; }
+  .hero-lede { margin-top: 22px; font-size: 16px; }
+  .hero-bottom { flex-direction: column; align-items: start; gap: 19px; margin-top: 25px; }
+  .hero-bottom > p { font-size: 11px; }
+  .hero-bottom > .button { padding: 10px 15px; font-size: 11px; }
+  .concept-ribbon { grid-template-columns: 1fr; gap: 12px; margin-top: 27px; padding: 20px; }
+  .concept-ribbon > div { grid-template-columns: 22px 1fr; }
+  .concept-ribbon > [data-icon] { justify-self: start; width: 20px; height: 10px; margin-left: 30px; transform: rotate(90deg); }
+  .concept-ribbon b { font-size: 12px; }
+  .concept-ribbon small { font-size: 10px; }
+  .document-note { font-size: 9px; }
+  .chapter-heading { gap: 11px; margin-bottom: 17px; }
+  .chapter-number { width: 31px; height: 31px; border-radius: 8px; font-size: 10px; }
+  .chapter-kicker { font-size: 7px; letter-spacing: 1px; }
+  h2 { font-size: 23px; line-height: 1.5; letter-spacing: -.5px; }
+  .section-intro { margin-bottom: 22px; font-size: 12px; line-height: 1.95; }
+  .demo { border-radius: 12px; }
+  .demo-topbar { gap: 11px; padding: 13px; }
+  .demo-tag { width: 100%; font-size: 9px; }
+  .demo-controls { gap: 6px; }
+  .button, .icon-button, .text-button { font-size: 10px; }
+  .button { min-height: 34px; padding: 7px 10px; }
+  .icon-button { width: 33px; min-height: 33px; }
+  .segmented button { padding: 5px 10px; font-size: 10px; }
+  .demo-caption { align-items: start; flex-direction: column; gap: 6px; padding: 13px 15px; font-size: 10px; }
+  .demo-caption .text-button { margin-left: -6px; }
+  .annotation-row { grid-template-columns: 1fr; gap: 13px; margin-top: 19px; }
+  .annotation-row p { font-size: 10px; }
+  .annotation-row b { display: inline; margin-right: 7px; font-size: 11px; }
+  .rule-columns { grid-template-columns: 1fr; gap: 20px; margin-top: 23px; }
+  .rule-columns h3 { margin-bottom: 7px; font-size: 13px; }
+  .rule-columns p { font-size: 11px; }
+  .notice { gap: 9px; padding: 14px; font-size: 10px; }
+  .notice svg { width: 16px; height: 16px; }
+  .key-rule { font-size: 11px; }
+  .rule-details > summary { font-size: 11px; }
+  .rule-details > p { font-size: 11px; }
+  .keyboard-grid { grid-template-columns: 1fr; gap: 12px; }
+  .keyboard-grid p { font-size: 10px; }
+
+  /* GUI 保留并排布局，但让编辑节点取得更多空间。 */
+  .gui-mock { height: 370px; background-size: 14px 14px; }
+  .gui-top { height: 39px; gap: 8px; padding: 0 11px; }
+  .gui-top b { font-size: 8px; }
+  .gui-save { font-size: 7px; }
+  .gui-avatar { width: 19px; height: 19px; font-size: 7px; }
+  .gui-tools { top: 88px; left: 9px; flex-direction: row; gap: 12px; padding: 9px 10px; transform: none; }
+  .gui-tools svg { width: 13px; height: 13px; }
+  .gui-tools .gui-tool-active { width: 22px; height: 22px; }
+  .tool-divider { width: 1px; height: 13px; }
+  .gui-empty { inset: 39px 0 0; padding-top: 32px; }
+  .gui-empty b { font-size: 13px; }
+  .gui-empty p { max-width: 240px; font-size: 8px; }
+  .gui-empty > div:last-child span { padding: 6px 12px; font-size: 8px; }
+  .gui-content { top: 39px; }
+  .gui-source { top: 143px; left: 5%; width: 28%; }
+  .gui-generator { top: 98px; left: 44%; width: 52%; }
+  .gui-node-title { gap: 4px; min-height: 25px; padding: 6px; font-size: 7px; }
+  .gui-node-title svg { width: 10px; height: 10px; }
+  .selected-label { font-size: 6px; }
+  .gui-source > [data-art] { margin: 0 5px; }
+  .gui-source small { padding: 6px; font-size: 6px; }
+  .gui-preview { margin: 0 5px; aspect-ratio: 5 / 2.1; }
+  .gui-settings { gap: 4px; padding: 5px; }
+  .tiny-reference > [data-art] { width: 20px; height: 16px; }
+  .tiny-reference small { font-size: 6px; }
+  .gui-settings .fake-textarea { padding: 5px; font-size: 6px; line-height: 1.65; }
+  .gui-settings .gui-options { gap: 3px; }
+  .gui-settings .gui-options > span { padding: 2px 3px; font-size: 5px; }
+  .fake-generate { padding: 5px; font-size: 7px; }
+  .generating-pill { right: 5px; bottom: 5px; padding: 2px 5px; font-size: 6px; }
+  .gui-callout { width: 17px; height: 17px; font-size: 7px; }
+  .callout-1 { top: 33px; left: 57%; }
+  .callout-2 { top: 124px; left: 26%; }
+  .callout-3 { top: 78px; left: 87%; }
+  .gui-zoom { right: 8px; bottom: 8px; gap: 7px; padding: 4px 7px; }
+  .gui-zoom span { font-size: 6px; }
+  .gui-wire { top: 50px; height: 275px; }
+
+  .workflow-story { margin-top: 25px; padding: 16px 14px 0; }
+  .story-toolbar { flex-wrap: wrap; gap: 10px; }
+  .story-toolbar h3 { font-size: 12px; }
+  #story-track { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
+  .story-step { min-height: 74px; }
+  .story-description { gap: 10px; }
+  #story-copy { font-size: 10px; }
+  .three-layers { grid-template-columns: 1fr; gap: 23px; padding: 23px 20px; }
+  .layer-panel { padding: 0 0 22px; border-right: 0; border-bottom: 1px solid #eee8f2; }
+  .layer-panel:last-child { padding-bottom: 0; }
+  .layer-panel h3 { margin-bottom: 12px; font-size: 13px; }
+  .layer-panel .art-frame { max-width: 270px; }
+  .layer-panel > small { padding-top: 12px; }
+  .setting-text { min-height: 0; }
+  .mini-setting { max-width: 270px; }
+  .connection-scene { grid-template-columns: minmax(0, .8fr) 34px minmax(0, 1.2fr); padding: 26px 15px; }
+  .mini-node { padding: 7px; }
+  .mini-node-label { gap: 4px; margin-bottom: 8px; font-size: 8px; }
+  .mini-node-label svg { width: 12px; height: 12px; }
+  .connection-bridge > span { display: none; }
+  .reference-well { min-height: 49px; padding: 6px; font-size: 7px; text-align: center; }
+  .fake-textarea { padding: 7px; font-size: 8px; }
+  .video-scene { grid-template-columns: 1fr; gap: 22px; padding: 20px; }
+  #video-sources { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+  .video-origin > small { margin-top: 9px; font-size: 8px; }
+  .video-node { padding: 12px; }
+  .video-mode-switch > button { font-size: 10px; }
+  .source-card, .video-source { padding: 4px; }
+  .source-card > span, .source-card > small, .video-source > span, .video-source > small { font-size: 7px; }
+  .frame-slot { min-height: 92px; }
+  .deck-scene { grid-template-columns: minmax(0, 1.15fr) 38px minmax(0, .85fr); gap: 7px; padding: 25px 15px 23px; }
+  .deck-source > .scene-label { display: block; margin-bottom: 21px; font-size: 8px; }
+  .scene-label > span { display: block; margin-top: 3px; font-size: 7px; }
+  .card-deck { margin: 0 7px; }
+  .card-front { border-width: 3px; }
+  .deck-arrow { gap: 7px; padding-top: 26px; }
+  .deck-arrow svg { width: 24px; height: 20px; }
+  .deck-arrow small { font-size: 7px; }
+  .deck-downstream > .scene-label { font-size: 8px; }
+  .deck-downstream > .muted { font-size: 7px; }
+  .downstream-thumb { border-width: 3px; }
+  .output-label { font-size: 7px; }
+  .extracted-panel { grid-template-columns: 1fr; gap: 11px; margin: 0 15px 18px; padding: 14px; }
+  .extracted-panel .extracted-art, .extracted-panel > svg[role="img"] { max-width: 180px; }
+  #task-timeline { gap: 5px; padding: 21px 14px 0; }
+  .timeline-step, .task-step { padding: 0 3px 9px; font-size: 8px; }
+  .task-body { grid-template-columns: minmax(95px, .7fr) 17px minmax(0, 1.3fr); gap: 7px; padding: 22px 14px 17px; }
+  .task-inputs > .scene-label { font-size: 8px; }
+  .task-inputs > .button { gap: 4px; min-height: 30px; padding: 5px 3px; font-size: 7px; }
+  .task-inputs > .button svg { width: 11px; height: 11px; }
+  .snapshot-pill { gap: 4px; font-size: 7px; }
+  .task-arrow svg { width: 16px; height: 16px; }
+  .task-preview { min-height: 145px; aspect-ratio: auto; }
+  .task-preview-overlay { gap: 4px; padding: 9px; }
+  .task-preview-overlay > b { font-size: 10px; }
+  .task-preview-overlay > small { font-size: 7px; }
+  .task-status-icon svg { width: 19px; height: 19px; }
+  .task-extra-controls { flex-wrap: wrap; gap: 0; }
+  .task-extra-controls .text-button { font-size: 8px; }
+  #chain-scene { grid-template-columns: 1fr; gap: 13px; padding: 22px; }
+  .chain-node { display: grid; grid-template-columns: minmax(80px, .75fr) minmax(0, 1fr); gap: 0 15px; padding: 13px; }
+  .chain-node h3, .chain-node h4, .chain-node .mini-node-label, .chain-heading, .chain-status { grid-column: 1 / -1; }
+  .chain-node .chain-label, .chain-node > small { margin: 5px 0; font-size: 8px; }
+  .chain-node .chain-art { grid-column: 1; grid-row: 2 / span 2; }
+  .chain-node .chain-input, .chain-node .chain-output { grid-column: 2; min-height: 0; margin: 0; font-size: 8px; }
+  .chain-node > p, .chain-node .dirty-badge, .chain-node .clean-badge { grid-column: 1 / -1; justify-self: start; }
+  .chain-arrow { flex-direction: row; justify-content: center; gap: 9px; }
+  .chain-arrow svg { width: 20px; transform: rotate(90deg); }
+  .save-scene { grid-template-columns: 1fr; gap: 22px; padding: 20px; }
+  .mini-canvas { height: 180px; }
+  .save-checklist h3 { margin-bottom: 12px; }
+  .save-checklist > p { margin-top: 8px; }
+  .scope-grid { grid-template-columns: 1fr; gap: 13px; }
+  .scope-grid > div { padding: 19px; }
+  .scope-grid h3 { font-size: 13px; }
+  .scope-grid p { font-size: 11px; }
+  .review-title { display: block; font-size: 13px; }
+  .review-title > span { display: block; margin-top: 5px; font-size: 9px; }
+  #acceptance-list { grid-template-columns: 1fr; gap: 8px; }
+  .acceptance-item { min-height: 49px; padding: 11px 12px; font-size: 10px; }
+  .readability-note { gap: 10px; padding: 17px; }
+  .readability-note > [data-icon] svg { width: 17px; height: 17px; }
+  .readability-note h3 { font-size: 12px; }
+  .readability-note p { font-size: 10px; }
+  #full-spec { font-size: 11px; }
+  #full-spec details > summary { padding: 13px 12px; font-size: 11px; }
+  #full-spec details > :not(summary) { margin-right: 13px; margin-left: 13px; }
+  #full-spec h2 { font-size: 16px; }
+  #full-spec h3 { font-size: 13px; }
+  #full-spec th, #full-spec td { min-width: 100px; padding: 8px; font-size: 9px; }
+  footer { flex-wrap: wrap; gap: 17px; padding: 27px 0 35px; }
+  footer > p { order: 3; width: 100%; margin: 0; text-align: left; }
+  footer > .text-button { margin-left: auto; }
+}
+@media (max-width: 380px) {
+  .topbar { padding-right: 12px; padding-left: 12px; }
+  .brand-sub, .brand-divider { display: none; }
+  .page-layout { padding-right: 15px; padding-left: 15px; }
+  .sidebar { width: calc(100% + 30px); margin-right: -15px; margin-left: -15px; }
+  .hero h1 { font-size: 43px; }
+  .demo-controls { gap: 5px; }
+  .demo-controls .button { padding-right: 8px; padding-left: 8px; font-size: 9px; }
+  .gui-settings .gui-options > span { font-size: 5px; }
+  .task-body { grid-template-columns: 95px 13px minmax(0, 1fr); padding-right: 11px; padding-left: 11px; }
+  .task-preview-overlay > b { font-size: 9px; }
+}
+
+/*
+ * 阅读字号在这里集中定义，避免示意越画越精细、文字却越来越难看清。
+ * 这些规则只作用于文档与可操作示意；深色 GUI 仍作为有明确边界的缩略图，
+ * 保留它自己的比例。正文优先用墨灰，紫色用于当前步骤与需要注意的变化。
+ */
+.hero-bottom > p, .section-intro, .rule-columns p, .rule-details > p,
+.scope-grid p, .readability-note p { color: #5e5369; font-size: 14px; line-height: 1.95; }
+.document-note { color: #776c81; font-size: 12px; }
+.demo-tag { color: #7b698b; font-size: 11px; }
+.demo-caption { color: #695875; font-size: 13px; line-height: 1.85; }
+.annotation-row p { color: #6d6177; font-size: 13px; line-height: 1.9; }
+.annotation-row b { color: #51445d; font-size: 13px; }
+.rule-columns h3, .scope-grid h3, .readability-note h3 { color: #4e405a; font-size: 16px; }
+.rule-details > summary, .key-rule, .notice { color: #65546f; font-size: 13px; }
+.key-rule strong, .notice strong { color: #594166; }
+.keyboard-grid p { color: #65586f; font-size: 12px; }
+kbd { font-size: 11px; }
+.button, .text-button { font-size: 12px; }
+.segmented button { font-size: 12px; }
+.story-toolbar h3 { color: #554462; font-size: 15px; }
+.story-toolbar .button { font-size: 12px; }
+.story-step { min-height: 105px; padding: 12px 6px; }
+.story-step b, .story-step strong, .story-step .step-title { font-size: 12px; }
+.story-step .step-subtitle { color: #796789; font-size: 11px; }
+#story-index { color: #7c6297; font-size: 12px; }
+#story-copy { color: #5e5369; font-size: 13px; line-height: 1.85; }
+.scene-label { color: #6c587b; font-size: 12px; }
+.scene-label > span { color: #7d6b89; font-size: 11px; }
+.mini-node-label { color: #554361; font-size: 12px; }
+.layer-label { color: #74558b; font-size: 11px; }
+.layer-panel h3 { color: #554361; font-size: 15px; }
+.layer-panel h3 em { color: #825c9b; font-size: 11px; }
+.layer-panel > small { color: #7c6b88; font-size: 12px; }
+.setting-text, #draft-record-text { color: #665071; font-size: 13px; }
+.mini-setting, .mini-setting > b, .record-stamp { color: #705b7e; font-size: 11px; }
+.mini-setting > span { color: #84718f; }
+.connection-bridge > span { color: #877193; font-size: 11px; }
+.connection-scene.is-connected .connection-bridge > span { color: #816094; }
+.reference-well { color: #887193; font-size: 11px; }
+.reference-well > span:last-child { color: #735784; font-size: 11px; }
+.mini-node .fake-textarea, .video-node .fake-textarea { color: #746180; font-size: 12px; }
+.video-node > .gui-options > span { color: #786284; font-size: 11px; }
+.video-origin > small { color: #756380; font-size: 12px; }
+.source-card > span, .source-card > small, .video-source > span,
+.video-source > small, .frame-slot > span, .frame-slot > small,
+.frame-slot > b, .frame-label, .reference-item > span, .reference-item > small { color: #745883; font-size: 11px; }
+.source-card.is-unused { opacity: .7; }
+.frame-slot { min-height: 110px; }
+.frame-slot.is-empty .frame-art small { color: #8a7297; font-size: 11px; }
+.reference-label { color: #745883; font-size: 11px; }
+.reference-grid, .reference-inputs, .reference-list { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+.empty-reference { color: #7b6588; font-size: 12px; }
+.remove-reference { width: 23px; height: 23px; }
+.counter { color: #806392; font-size: 12px; }
+.output-label, .deck-arrow small, .deck-downstream > .muted { color: #7a628a; font-size: 11px; }
+.output-label > b { color: #76508e; }
+.extracted-panel h3, .extracted-panel h4 { color: #634473; font-size: 14px; }
+.extracted-panel p { color: #6f577b; font-size: 13px; }
+.extracted-panel small, .extracted-input { color: #7c618b; font-size: 11px; }
+.timeline-step, .task-step { color: #8c749d; font-size: 11px; }
+.timeline-step > span, .task-step > span, .timeline-step > i, .task-step > i { width: 22px; height: 22px; font-size: 10px; }
+.timeline-step.active, .timeline-step.selected, .task-step.active, .task-step.selected { color: #765190; }
+.timeline-step.complete, .timeline-step.completed, .task-step.complete, .task-step.completed { color: #856592; }
+.task-inputs > .scene-label b { color: #7f5896; font-size: 11px; }
+.task-inputs > .button { min-height: 39px; font-size: 11px; white-space: normal; }
+.snapshot-pill { color: #7b638b; font-size: 11px; }
+.task-preview-overlay > b { font-size: 14px; }
+.task-preview-overlay > small { font-size: 11px; line-height: 1.8; }
+.task-extra-controls .text-button { color: #7d5d8c; font-size: 11px; }
+.chain-heading { color: #5f436f; font-size: 14px; }
+.chain-heading > span { color: #7c638b; font-size: 11px; }
+.chain-node .chain-label, .chain-node > small,
+.chain-node .chain-input, .chain-node .chain-output { color: #775a88; font-size: 11px; }
+.chain-node p, .chain-status { color: #766080; font-size: 11px; }
+.chain-node .dirty-badge, .dirty-badge, .chain-node .clean-badge { font-size: 11px; }
+.chain-node.is-dirty .chain-status { color: #846132; }
+.chain-arrow small, .chain-arrow > span { color: #82638f; font-size: 11px; }
+.browser-toolbar { height: 35px; }
+.browser-toolbar > span { color: #80618e; font-size: 10px; }
+.browser-toolbar > b { color: #5c8065; font-size: 10px; }
+.save-node > span { color: #775389; font-size: 11px; }
+.save-note { color: #8b7199; font-size: 10px; }
+.save-checklist h3 { color: #634672; font-size: 14px; }
+.save-checklist > p { color: #796084; font-size: 12px; }
+.scope-label { font-size: 11px; }
+.scope-label.current { color: #74508b; }
+.scope-label.later { color: #887494; }
+.review-title { color: #60476e; font-size: 16px; }
+.review-title > span { color: #8b7199; font-size: 11px; }
+.acceptance-item, .acceptance-item b, .acceptance-item strong { color: #684774; font-size: 13px; }
+.acceptance-item small { color: #80678b; font-size: 12px; line-height: 1.8; }
+.acceptance-item > span:first-child, .acceptance-number { color: #906e9f; font-size: 11px; }
+#full-spec { color: #5e5369; font-size: 14px; line-height: 1.95; }
+#full-spec p, #full-spec ul, #full-spec ol { color: #5e5369; }
+#full-spec strong { color: #51415e; }
+#full-spec details > summary, .spec-section > summary { color: #654b73; font-size: 14px; }
+#full-spec h3 { color: #6c4d7b; font-size: 16px; }
+#full-spec table { color: #65556f; font-size: 13px; line-height: 1.9; }
+#full-spec th, #full-spec td { font-size: 13px; }
+#full-spec th { color: #684b77; }
+#full-spec a { color: #785394; }
+
+@media (max-width: 600px) {
+  /* 更大的字需要真实换行空间，避免为塞进手机而继续缩小文字。 */
+  .nav-link { font-size: 11px; }
+  .hero-bottom > p, .section-intro, .rule-columns p, .rule-details > p,
+  .scope-grid p, .readability-note p { font-size: 13px; }
+  .document-note { font-size: 12px; }
+  .demo-caption, .annotation-row p, .annotation-row b,
+  .rule-details > summary, .key-rule, .notice, #story-copy { font-size: 12px; }
+  .button, .text-button, .demo-controls .button,
+  .segmented button, .story-toolbar .button { font-size: 11px; }
+  .top-actions .text-button { font-size: 10px; }
+  .rule-columns h3, .scope-grid h3, .readability-note h3 { font-size: 15px; }
+  .story-step { min-height: 90px; }
+  .story-step .step-title, .story-step b { font-size: 11px; }
+  .story-step .step-subtitle { font-size: 10px; }
+  .connection-scene { grid-template-columns: minmax(0, .8fr) 25px minmax(0, 1.2fr); padding: 24px 12px; }
+  .connection-scene .mini-node-label { font-size: 11px; }
+  .connection-scene.is-connected .reference-well { flex-direction: column; align-items: start; gap: 6px; }
+  .reference-well { font-size: 11px; }
+  .reference-well .reference-art { flex-basis: 36px; }
+  .mini-node .fake-textarea, .video-node .fake-textarea { font-size: 11px; }
+  .video-origin > small { font-size: 11px; }
+  .video-mode-switch > button { font-size: 12px; }
+  .video-node > .gui-options > span { font-size: 10px; }
+  .deck-scene { grid-template-columns: minmax(0, 1.1fr) 31px minmax(0, .9fr); gap: 6px; padding: 24px 13px; }
+  .deck-source > .scene-label, .deck-downstream > .scene-label { font-size: 11px; }
+  .deck-source .scene-label > span { font-size: 10px; }
+  .deck-downstream > .muted, .output-label, .deck-arrow small { font-size: 10px; }
+  .task-inputs > .scene-label { font-size: 11px; }
+  .task-inputs > .button { gap: 4px; min-height: 42px; padding: 6px 4px; font-size: 11px; }
+  .task-inputs > .button svg { width: 13px; height: 13px; }
+  .task-preview { min-height: 165px; }
+  .task-preview-overlay > b { font-size: 12px; }
+  .task-preview-overlay > small { font-size: 11px; }
+  .task-extra-controls { min-height: 39px; }
+  .task-extra-controls .text-button { font-size: 11px; }
+  .timeline-step, .task-step { font-size: 11px; }
+  .chain-node .chain-input, .chain-node .chain-output { font-size: 11px; }
+  .chain-node .chain-label, .chain-node > small { font-size: 11px; }
+  .chain-heading, .save-checklist h3 { font-size: 14px; }
+  .chain-status, .chain-node p { font-size: 11px; }
+  .save-checklist > p { font-size: 12px; }
+  .review-title { font-size: 15px; }
+  .review-title > span { font-size: 11px; }
+  .acceptance-item, .acceptance-item b { font-size: 12px; }
+  .acceptance-item small { font-size: 12px; }
+  #full-spec { font-size: 13px; }
+  #full-spec details > summary { font-size: 13px; }
+  #full-spec h3 { font-size: 15px; }
+  #full-spec table, #full-spec th, #full-spec td { font-size: 12px; }
+  #full-spec table { table-layout: fixed; overflow-wrap: anywhere; }
+  .gui-task-actions { gap: 5px; }
+  .gui-task-actions .gui-cancel { padding: 3px 6px; }
+}
+
+/* ── 减少动态：保留状态反馈，去掉扫光、位移动画和自动平滑滚动 ──────── */
+html.reduce-motion { scroll-behavior: auto; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html.reduce-motion .scan-beam { display: none !important; }
+html.reduce-motion .is-generating .task-preview-overlay { background: #3e294566; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .scan-beam { display: none !important; }
+}
+
+/* ── 打印：保留所有规则和示意，不打印目录、控制按钮或浮动提示 ─────── */
+@media print {
+  @page { size: A4; margin: 17mm 14mm; }
+  :root { --paper: #fff; --ink: #24212a; --muted: #61596c; }
+  html, body { background: #fff !important; color: #24212a; font-size: 10pt; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; animation: none !important; transition: none !important; }
+  .topbar, .sidebar, .top-actions, .demo-controls, .demo-topbar .segmented, .story-toolbar > div, .reference-toolbar, .noscript-notice, .scan-beam, .task-extra-controls, #video-undo, .hero-bottom > .button, footer > .text-button { display: none !important; }
+  .page-layout { display: block; width: 100%; max-width: none; margin: 0; padding: 0; }
+  main { padding: 0; }
+  .chapter { padding: 27px 0; scroll-margin-top: 0; }
+  .hero { padding-top: 0; }
+  .hero h1 { font-size: 44pt; }
+  .hero-lede { font-size: 14pt; }
+  .hero-bottom { margin-top: 18px; }
+  .hero-bottom > p { max-width: none; }
+  .chapter-heading, h2, h3 { break-after: avoid; }
+  .chapter-heading { margin-bottom: 15px; }
+  h2 { font-size: 20pt; }
+  .section-intro { font-size: 10pt; }
+  .demo, .workflow-story, .notice, .scope-grid > div, .readability-note, .concept-ribbon { break-inside: avoid; box-shadow: none; }
+  .demo-topbar { min-height: 39px; padding: 10px 16px; }
+  .demo-caption { min-height: 0; }
+  .gui-mock { height: 380px; }
+  .gui-generator { top: 18px; }
+  .gui-source { top: 104px; }
+  .rule-details > :not(summary), #full-spec details > :not(summary) { display: block !important; }
+  .rule-details > .keyboard-grid { display: grid !important; }
+  #full-spec details > table { display: table !important; }
+  #full-spec details { overflow: visible; border: 0; border-radius: 0; background: transparent; }
+  #full-spec details > summary { padding: 15px 0 8px; border-bottom: 1px solid #ddd !important; background: transparent; font-size: 12pt; break-after: avoid; }
+  #full-spec details > summary::marker, .rule-details > summary::marker { content: ""; }
+  #full-spec details > :not(summary) { margin-right: 0; margin-left: 0; }
+  #full-spec .table-wrap, #full-spec .table-scroll, #full-spec .spec-table-wrap { overflow: visible; border: 0; }
+  #full-spec table, #full-spec th, #full-spec td { font-size: 9pt; }
+  #full-spec tr { break-inside: avoid; }
+  #full-spec thead { display: table-header-group; }
+  #full-spec p, #full-spec li { color: #61566b; }
+  .reference-chapter { break-before: page; }
+  .acceptance-item { break-inside: avoid; }
+  footer { margin-top: 15px; padding: 20px 0 0; border-top: 1px solid #ddd; }
+  a[href^="#"] { text-decoration: none; }
+}
+
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#overview" aria-label="返回文档开头"><span class="brand-mark">V</span><span>V Studio <span class="brand-divider">/</span> <span class="brand-sub">交互方案</span></span></a>
+    <div class="top-actions"><span class="edition">DESIGN DOCUMENT · V1</span><button class="text-button" id="motion-toggle" aria-pressed="false"><span data-icon="pause"></span><span>减少动态</span></button><button class="text-button" id="print-doc"><span data-icon="download"></span>打印 / PDF</button></div>
+  </header>
+  <div class="page-layout">
+    <aside class="sidebar" aria-label="文档目录">
+      <div class="sidebar-label">阅读这份方案</div>
+      <nav id="chapter-nav">
+        <a href="#overview" class="nav-link active"><span>00</span>方案总览</a>
+        <a href="#interface" class="nav-link"><span>01</span>GUI 与创作路径</a>
+        <a href="#node-model" class="nav-link"><span>02</span>节点里的三份内容</a>
+        <a href="#connections" class="nav-link"><span>03</span>连线与图片引用</a>
+        <a href="#video-modes" class="nav-link"><span>04</span>首尾帧与参考图</a>
+        <a href="#history" class="nav-link"><span>05</span>成品牌堆与抽出</a>
+        <a href="#generation" class="nav-link"><span>06</span>一次生成的全过程</a>
+        <a href="#propagation" class="nav-link"><span>07</span>变化怎样向下游传递</a>
+        <a href="#persistence" class="nav-link"><span>08</span>保存、恢复与撤销</a>
+        <a href="#review" class="nav-link"><span>09</span>范围与验收清单</a>
+        <a href="#reference" class="nav-link"><span>10</span>完整规则索引</a>
+      </nav>
+      <div class="sidebar-bottom"><span class="live-dot"></span>可交互的设计说明<br><p>点击示意中的按钮，观察规则如何发生。所有示例都可重置。</p><div class="reading-track"><i id="reading-progress"></i></div><small>2026.10.22 · 第一版评审</small></div>
+    </aside>
+    <main>
+      <section class="hero chapter" id="overview">
+        <div class="eyebrow"><span class="purple-dot"></span>PRODUCT EXPERIENCE / 交互设计</div>
+        <h1>V Studio<br><span>画布交互方案</span></h1>
+        <p class="hero-lede">把素材、生成过程与每一次选择，<br>放在一张能够继续生长的画布上。</p>
+        <div class="hero-bottom"><p>这是一份动态设计文档。沿着章节阅读 GUI 布局与工作流，或通过示意按钮，亲自验证一条交互规则。</p><a class="button primary" href="#interface">从画布开始 <span data-icon="arrow"></span></a></div>
+        <div class="concept-ribbon"><div><span class="ribbon-num">01</span><b>连接素材</b><small>把引用关系看清楚</small></div><span data-icon="arrow"></span><div><span class="ribbon-num">02</span><b>生成与翻选</b><small>每次结果都值得保留</small></div><span data-icon="arrow"></span><div><span class="ribbon-num">03</span><b>抽出，继续创作</b><small>带着完整设置开始新分支</small></div></div>
+        <p class="document-note"><span data-icon="nodes"></span>示意中的图片、模型与任务均用于说明方案。演示不调用生成服务，也不保存或上传文件。</p>
+      </section>
+
+      <section class="chapter" id="interface">
+        <div class="chapter-heading"><span class="chapter-number">01</span><div><p class="chapter-kicker">THE WORKSPACE</p><h2>先看见整个 GUI，再走一遍创作路径</h2></div></div>
+        <p class="section-intro">新画布从空白开始。节点承载内容，连线表达引用；需要编辑时展开节点，画布仍保留完整的创作关系。</p>
+        <div class="demo" id="gui-demo">
+          <div class="demo-topbar"><span class="demo-tag">GUI 状态示意</span><div class="segmented" aria-label="切换GUI状态"><button data-gui="empty" class="selected" aria-pressed="true">空画布</button><button data-gui="selected" aria-pressed="false">选中节点</button><button data-gui="generating" aria-pressed="false">生成中</button></div></div>
+          <div class="gui-mock" data-scene="empty">
+            <div class="gui-top"><span class="mini-brand">V</span><b>未命名画布 <span class="tiny-chevron">⌄</span></b><span class="gui-save">● 已保存</span><span class="gui-avatar">M</span></div>
+            <div class="gui-tools"><span data-icon="cursor"></span><span class="gui-tool-active" data-icon="plus"></span><span data-icon="image"></span><span data-icon="video"></span><span class="tool-divider"></span><span data-icon="undo"></span></div>
+            <div class="gui-empty"><div class="empty-cross">＋</div><b>从一个想法开始</b><p>创建图像或视频节点，或把图片拖到画布中</p><div><span>图像节点</span><span>视频节点</span></div></div>
+            <div class="gui-content">
+              <svg class="gui-wire" viewBox="0 0 800 420" aria-hidden="true"><path d="M224 203 C305 203 280 177 353 177"/></svg>
+              <div class="gui-node gui-source"><div class="gui-node-title"><span data-icon="image"></span>参考图片</div><div data-art="0" data-art-label="素材 A"></div><small>图片素材 · 固定内容</small></div>
+              <div class="gui-node gui-generator"><div class="gui-node-title"><span data-icon="image"></span>图像生成 <span class="selected-label">已选中</span></div><div class="gui-preview"><div data-art="1" data-art-label="成品 A1"></div><div class="scan-beam"></div><span class="generating-pill">正在生成…</span></div><div class="gui-settings"><div class="tiny-reference"><span data-art="0"></span><small>引用图片 1</small></div><div class="fake-textarea">湖面倒映着落日，远处群山层叠，柔和的电影光线。</div><div class="gui-options"><span>图像模型 · 示意</span><span>16:9</span><span>1024</span></div><div class="fake-generate">✦ 生成图像</div></div></div>
+              <span class="gui-callout callout-1">1</span><span class="gui-callout callout-2">2</span><span class="gui-callout callout-3">3</span>
+            </div>
+            <div class="gui-zoom">− <span>100%</span> ＋ <span data-icon="zoom"></span></div>
+          </div>
+          <div class="demo-caption" id="gui-caption" aria-live="polite">首次进入或新建画布时为空。加号与右键菜单创建节点；导入的图片落在用户松开的位置。</div>
+        </div>
+        <div class="annotation-row"><p><b>1 · 画布工具</b>创建、导入、选择与撤销集中在工具栏。</p><p><b>2 · 素材与连线</b>图片以固定素材存在，连到哪里，就被哪里引用。</p><p><b>3 · 生成节点</b>预览、引用、提示词、模型参数与生成按钮放在同一节点。</p></div>
+        <div class="workflow-story">
+          <div class="story-toolbar"><h3>把一次创作展开来看</h3><div><button class="button subtle" id="story-prev" aria-label="上一步">←</button><button class="button subtle" id="story-next" aria-label="下一步">→</button><button class="button secondary" id="story-play"><span data-icon="play"></span>播放流程</button></div></div>
+          <div class="story-track" id="story-track"></div><div class="story-description"><span id="story-index">01 / 06</span><p id="story-copy" aria-live="polite"></p></div>
+        </div>
+        <details class="rule-details"><summary>展开画布的基础操作约定</summary><div class="keyboard-grid"><p><kbd>空格 + 拖动</kbd>平移画布</p><p><kbd>滚轮 / 捏合</kbd>以指针为中心缩放</p><p><kbd>Shift + 点击</kbd>增减选中节点</p><p><kbd>Delete</kbd>删除选中项</p><p><kbd>Ctrl / ⌘ + Z</kbd>撤销画布操作</p><p><kbd>Ctrl / ⌘ + Shift + Z</kbd>重做</p></div><p>从空白区域框选；从标题区域移动节点。文字输入框优先处理自己的编辑和撤销。导入中的素材显示上传状态，失败可以重试，未就绪时不能提交使用该图的任务。</p></details>
+      </section>
+
+      <section class="chapter" id="node-model">
+        <div class="chapter-heading"><span class="chapter-number">02</span><div><p class="chapter-kicker">THREE LAYERS OF A NODE</p><h2>编辑设置、当前输出、生成记录，各有自己的变化</h2></div></div>
+        <p class="section-intro">节点可以继续编辑，也可以回看旧作品。界面必须说明：正在修改什么，正在向下游输出什么，以及这张成品当时是怎么生成的。</p>
+        <div class="demo">
+          <div class="demo-topbar"><span class="demo-tag">点击观察哪一栏会变化</span><div class="demo-controls"><button class="button subtle" id="draft-edit">修改提示词</button><button class="button secondary" id="draft-flip">翻到另一张结果</button><button class="icon-button" id="draft-reset" aria-label="重置节点内容示意"><span data-icon="undo"></span></button></div></div>
+          <div class="three-layers"><div class="layer-panel" id="draft-layer"><span class="layer-label">正在编辑</span><h3>本次生成设置</h3><div class="setting-text" id="draft-text"></div><div class="mini-setting"><span>模型</span><b>Studio Image · 示意</b></div><div class="mini-setting"><span>画幅</span><b>16:9 · 1024</b></div><small>为下一次点击“生成”做准备</small></div><div class="layer-panel" id="output-layer"><span class="layer-label">正在引用</span><h3>当前输出 <em id="draft-output-name">A1</em></h3><div class="art-frame" id="draft-output-art"></div><small>顶部成品决定下游引用的图片</small></div><div class="layer-panel" id="record-layer"><span class="layer-label">已经发生</span><h3>成品生成记录</h3><p id="draft-record-text"></p><div class="record-stamp"><span data-icon="history"></span>跟随这张成品保留</div><small>抽出和恢复设置时读取这份记录</small></div></div>
+          <div class="demo-caption" id="draft-caption" aria-live="polite"></div>
+        </div>
+        <p class="key-rule"><span data-icon="check"></span><strong>翻牌不会覆盖正在编辑的内容。</strong>需要沿用历史配置时，单独选择“使用本张设置”；这个操作可以撤销。</p>
+      </section>
+
+      <section class="chapter" id="connections">
+        <div class="chapter-heading"><span class="chapter-number">03</span><div><p class="chapter-kicker">CONNECTIONS ARE INPUTS</p><h2>每一条线，都对应一张真实的输入图片</h2></div></div>
+        <p class="section-intro">连线和引用缩略图表达同一件事。删除其中任何一个，另一个同步消失；来源节点仍留在画布中。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">连线与引用同步示意</span><div class="demo-controls"><button class="button secondary" id="connect-action">建立引用</button><button class="button subtle" id="disconnect-action" disabled>删除引用缩略图</button></div></div><div class="connection-scene" id="connection-scene"><div class="mini-node source-mini"><div class="mini-node-label">图片素材 A</div><div data-art="0"></div><span class="port output-port"></span></div><div class="connection-bridge"><svg viewBox="0 0 220 80" aria-hidden="true"><path class="demo-connection-line" d="M0 40 C75 40 145 40 220 40"/></svg><span id="connection-label">尚未引用</span></div><div class="mini-node target-mini"><span class="port input-port"></span><div class="mini-node-label">图像生成节点 B</div><div id="connection-thumbnail" class="reference-well">引用图片将出现在这里</div><div class="fake-textarea">在参考图片的基础上继续创作…</div></div></div><div class="demo-caption" id="connection-caption" aria-live="polite">先点击“建立引用”，观察连线与缩略图同时出现。</div></div>
+        <div class="rule-columns"><div><h3>可以怎样连接</h3><p>同一图片可被多个节点引用。参考图重复连入同一来源时定位已有引用；首尾帧允许同一来源分别用于两个角色。</p><p>新增引用放在列表末尾。参考图可以拖动排序；首尾帧用交换按钮调整角色。</p></div><div><h3>连接和提交前分别检查什么</h3><p>生成节点暂无输出、自连、形成循环、媒体类型不支持或超过数量上限时，阻止连接并说明原因。素材上传尚未完成时，不能提交使用它的任务。</p><p>参考图上限为 8 张，模型上限更低时遵循模型限制。上传和画布连线共用同一数量限制。</p></div></div>
+      </section>
+
+      <section class="chapter" id="video-modes">
+        <div class="chapter-heading"><span class="chapter-number">04</span><div><p class="chapter-kicker">TWO WAYS TO GUIDE A VIDEO</p><h2>首尾帧控制起止，参考图提供多图引导</h2></div></div>
+        <p class="section-intro">首尾帧缩略图位于文字描述区上方。单图可以从首帧换到尾帧，两张图可以互换；参考图则以有序列表展示。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">试着交换和切换模式</span><div class="segmented"><button data-video-preset="one" class="selected">一张图</button><button data-video-preset="two">两张图</button><button data-video-preset="four">四张参考图</button></div></div><div class="video-scene"><div class="video-origin"><div class="scene-label">画布中的来源素材</div><div id="video-sources"></div><small>移除引用时，来源节点仍保留。</small></div><div class="video-node"><div class="mini-node-label"><span data-icon="video"></span>视频生成节点</div><div class="segmented video-mode-switch"><button data-video-mode="keyframes" class="selected">首尾帧</button><button data-video-mode="reference">参考图</button></div><div id="video-inputs"></div><div class="fake-textarea">镜头缓慢推进，保持主体一致，画面自然过渡。</div><div class="gui-options"><span>视频模型 · 示意</span><span>16:9</span><span>4 秒</span></div></div></div><div class="demo-caption" aria-live="polite"><span id="video-caption"></span><button class="text-button" id="video-undo" disabled><span data-icon="undo"></span>撤销切换</button></div></div>
+        <div class="notice"><span data-icon="swap"></span><p><strong>参考图 → 首尾帧：按顺序只保留前两张。</strong>多余引用与连线一起移除。切回参考图不会自动找回，撤销切换才会恢复完整列表。</p></div>
+        <details class="rule-details"><summary>零张、单尾帧和模型能力的补充规则</summary><p>没有图片时交换按钮不可用；只要文字有效且模型支持，可使用文字生成。删除首尾帧中的一张，不移动另一张的角色。仅尾帧配置可以保留，模型若不支持，生成入口解释原因。已有尾帧时新图进入空缺首帧。</p><p>切换模型保留兼容设置，不兼容参数或输入会被标记，修正前不可提交。模型默认参数由用户主动应用；输入图片和角色不会被悄悄丢弃。</p></details>
+      </section>
+
+      <section class="chapter" id="history">
+        <div class="chapter-heading"><span class="chapter-number">05</span><div><p class="chapter-kicker">EXPLORE, SELECT, BRANCH</p><h2>像翻一沓牌一样选择，抽出满意的一张继续创作</h2></div></div>
+        <p class="section-intro">牌堆的顶部就是对外输出。抽出会创建一个完整的新生成节点，保留所选成品和当时的设置，原牌堆与原有连线继续保留。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">翻牌 → 引用更新 → 抽出</span><div class="demo-controls"><button class="button subtle" id="deck-prev" aria-label="上一张结果">←</button><span class="counter" id="deck-count">1 / 3</span><button class="button subtle" id="deck-next" aria-label="下一张结果">→</button><button class="button secondary" id="deck-extract"><span data-icon="copy"></span>抽出当前结果</button><button class="icon-button" id="deck-reset" aria-label="重置牌堆示意"><span data-icon="undo"></span></button></div></div><div class="deck-scene"><div class="deck-source"><div class="scene-label">原生成节点 A <span>3 张历史结果</span></div><div class="card-deck"><div class="card-back back-two"></div><div class="card-back back-one"></div><div class="card-front" id="deck-card"></div></div><div class="output-label"><i></i>当前输出 <b id="deck-active-name">A1</b></div></div><div class="deck-arrow"><span data-icon="arrow"></span><small>引用随顶部更新</small></div><div class="deck-downstream"><div class="scene-label">下游节点 B</div><div class="downstream-thumb" id="deck-downstream"></div><p class="muted">已有成品保留<br>由用户决定何时重新生成</p></div></div><div id="extracted-panel" class="extracted-panel" hidden></div><div class="demo-caption" id="deck-caption" aria-live="polite">点击左右按钮翻牌，下游引用同步变化。然后抽出一张，再翻动原牌堆观察差别。</div></div>
+        <div class="rule-columns"><div><h3>抽出带走什么</h3><p>选中的成品，以及生成它时的提示词、模型选择、参数、实际输入图片、顺序和角色。新节点可以继续编辑、生成并形成自己的牌堆。</p></div><div><h3>怎样准确保留历史输入</h3><p>复用画布中相同图片的固定素材；没有时创建固定素材并连入新节点。原来源的顶部不变，每条连线都能解释实际使用了哪张图。</p></div></div>
+        <details class="rule-details"><summary>预览、恢复设置和删除历史结果</summary><p>预览大图或播放视频不改变顶部。新成功结果自动置顶。删除顶部优先选相邻较新结果，否则选较旧结果；删除最后一张会保留下游线并标记来源无结果。删除可撤销。</p><p>“使用本张设置”采用同样的历史固定素材规则，覆盖当前编辑设置并支持撤销。继承配置不保证再次生成完全相同的画面。</p></details>
+      </section>
+
+      <section class="chapter" id="generation">
+        <div class="chapter-heading"><span class="chapter-number">06</span><div><p class="chapter-kicker">ONE SUBMISSION, ONE SNAPSHOT</p><h2>点击生成的那一刻，本次输入就确定了</h2></div></div>
+        <p class="section-intro">排队、模型准备和生成使用同一份提交记录。过程中可以编辑下一次设置，但不会改变已经提交的任务。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">任务状态与扫光效果</span><div class="demo-controls"><button class="button primary" id="task-start"><span data-icon="play"></span>提交一次生成</button><button class="button subtle" id="task-cancel" disabled>取消</button><button class="icon-button" id="task-reset" aria-label="重置任务示意"><span data-icon="undo"></span></button></div></div><div class="task-timeline" id="task-timeline"></div><div class="task-body"><div class="task-inputs"><div class="scene-label">当前引用 <b id="task-current-label">A1</b></div><div class="task-input-art" id="task-current-art"></div><button class="button secondary" id="task-change"><span data-icon="swap"></span>切换上游图片</button><div class="snapshot-pill"><span data-icon="history"></span><span id="task-snapshot-label">提交后固定本次输入</span></div></div><div class="task-arrow" data-icon="arrow"></div><div class="task-output"><div class="task-preview" id="task-preview"><div id="task-preview-art"></div><div class="scan-beam"></div><div class="task-preview-overlay"><span class="task-status-icon" id="task-status-icon"></span><b id="task-status-text">准备好开始演示</b><small id="task-status-detail">整个流程约 7 秒，可随时取消</small></div></div><div class="task-extra-controls"><button class="text-button" id="task-fail" disabled>模拟失败</button><button class="text-button" id="task-retry" hidden>按原提交重试</button></div></div></div><div class="demo-caption" id="task-caption" aria-live="polite">提交后立即切换上游图片，观察“当前引用”和“本次任务输入”的区别。</div></div>
+        <div class="annotation-row"><p><b>等待时说明正在等什么</b>排队与模型准备显示状态文字；真正生成时才使用模糊和从左到右的竖直扫光。</p><p><b>旧成品始终是成品</b>生成预览不是输出。成功后才把新成品加入牌堆并置顶，失败保留旧作品。</p><p><b>重试与重新生成有区别</b>重试沿用失败任务的原提交；按当前设置生成则创建一次新的提交。</p></div>
+        <details class="rule-details"><summary>取消、重复提交和离开页面的处理</summary><p>同一节点最多一个排队或生成中的任务。取消先显示“取消中”，确认停止后才能再次提交；取消确认后迟到结果不更改输出。若成功先被确认，展示成功结果。</p><p>离开、刷新和切换画布不取消任务，也不重新提交。服务中断后展示失败和重试入口，不自动补跑。未上传完成或不符合模型要求时，在提交前说明。</p></details>
+      </section>
+
+      <section class="chapter" id="propagation">
+        <div class="chapter-heading"><span class="chapter-number">07</span><div><p class="chapter-kicker">CHANGE STOPS AT AN UNCHANGED OUTPUT</p><h2>上游换图，变化只走到直接引用它的地方</h2></div></div>
+        <p class="section-intro">A 换顶图会更新 B 的输入。B 尚未重新生成时，自己的旧成品仍然有效，因此 C 的输入保持原样。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">A → B → C</span><div class="demo-controls"><button class="button secondary" id="chain-flip">A 翻牌</button><button class="button subtle" id="chain-generate">手动生成 B</button><button class="icon-button" id="chain-reset" aria-label="重置传播示意"><span data-icon="undo"></span></button></div></div><div class="chain-scene" id="chain-scene"></div><div class="demo-caption" id="chain-caption" aria-live="polite"></div></div>
+        <p class="key-rule"><span data-icon="check"></span><strong>改变设置不等于改变成品。</strong>设置与顶部成品记录不同时显示差异，直到用户生成或恢复为一致的设置。</p>
+      </section>
+
+      <section class="chapter" id="persistence">
+        <div class="chapter-heading"><span class="chapter-number">08</span><div><p class="chapter-kicker">PICK UP WHERE YOU LEFT OFF</p><h2>保存创作现场，让恢复和撤销都可预测</h2></div></div>
+        <p class="section-intro">位置、连线、编辑草稿、牌堆选择和视野一起保存。任务的执行记录独立保留；恢复画布不会再次提交任务。</p>
+        <div class="demo"><div class="demo-topbar"><span class="demo-tag">保存与恢复情景</span><div class="demo-controls"><button class="button subtle" id="save-edit">修改画布</button><button class="button secondary" id="save-reload">模拟重新打开</button><button class="icon-button" id="save-reset" aria-label="重置保存示意"><span data-icon="undo"></span></button></div></div><div class="save-scene"><div class="browser-frame"><div class="browser-toolbar"><i></i><i></i><i></i><span id="save-screen-title">我的创作画布</span><b id="save-status">已保存</b></div><div class="mini-canvas" id="save-canvas"><div class="save-node" id="save-node"><div data-art="0"></div><span id="save-node-text">湖畔日落 · A1</span></div><div class="save-note" id="save-note">提示词、位置、顶部选择已保存</div></div></div><div class="save-checklist"><h3>恢复的是整个创作现场</h3><p><span data-icon="check"></span>节点位置与引用连线</p><p><span data-icon="check"></span>还未提交的文字和参数</p><p><span data-icon="check"></span>历史结果与顶部选择</p><p><span data-icon="check"></span>任务状态，且不重复提交</p></div></div><div class="demo-caption" id="save-caption" aria-live="polite">先修改画布，再模拟重新打开，观察位置、文字和顶部结果的恢复。本情景仅在页面内演示。</div></div>
+        <div class="rule-columns"><div><h3>撤销操作，不重发任务</h3><p>移动、连线、切模式、翻牌、抽出和删除可撤销。撤销不取消任务，重做不再次提交。会移除进行中节点的操作需要先明确取消任务。</p></div><div><h3>删除有清楚的边界</h3><p>删除节点移除其连线，保留其他节点与成品。画布进入 30 天回收站；仍被其他画布引用的媒体继续保留。</p></div></div>
+        <details class="rule-details"><summary>保存失败和运行中节点的处理</summary><p>保存失败时保留浏览器中的未同步编辑并提供重试，有未保存内容时离页提醒。重新打开后的任务状态以服务记录为准。</p><p>删除、撤销或重做如果会移除排队或生成中的节点，需要先通过取消入口确认结束任务，再继续操作。</p></details>
+      </section>
+
+      <section class="chapter" id="review">
+        <div class="chapter-heading"><span class="chapter-number">09</span><div><p class="chapter-kicker">SCOPE & REVIEW</p><h2>第一版做到哪里，怎样判断它做对了</h2></div></div>
+        <div class="scope-grid"><div><span class="scope-label current">本版</span><h3>把个人创作闭环做好</h3><p>桌面浏览器 · 多个个人画布 · 图片引用 · 图像与视频生成 · 历史牌堆 · 抽出分支 · 自动保存与撤销</p><p>延续账号、资料及旧作品查看播放下载。旧图片可拖入画布。模型名单随接入计划确定。</p></div><div><span class="scope-label later">后续</span><h3>在稳定规则上继续扩展</h3><p>整链自动运行 · 视频作为模型输入 · 旧视频画布导入 · 实时多人协作 · 触屏专用操作</p><p>真实模型能力始终约束可用模式、参数和输入数量。</p></div></div>
+        <h3 class="review-title">11 个验收场景 <span>点击跳转到对应示意</span></h3><div id="acceptance-list" class="acceptance-list"></div>
+        <div class="readability-note"><span data-icon="nodes"></span><div><h3>代码易读、注释易懂，是强制要求</h3><p>画布操作、编辑设置、历史记录、图片引用、任务执行、模型适配和保存恢复各自职责清楚。复杂规则解释业务原因；尤其说明翻牌、提交固定输入、历史图片复用以及撤销为何不会重发任务。</p></div></div>
+      </section>
+
+      <section class="chapter reference-chapter" id="reference">
+        <div class="chapter-heading"><span class="chapter-number">10</span><div><p class="chapter-kicker">COMPLETE SPECIFICATION</p><h2>完整规则索引</h2></div></div>
+        <p class="section-intro">上面的动态示意帮助理解行为；这里保留同一版完整文字规范，便于逐条核对细节。打印时自动展开。</p>
+        <div class="reference-toolbar"><button class="button subtle" id="expand-reference">展开全部规则</button><button class="button subtle" id="collapse-reference">收起全部</button></div>
+        <div id="full-spec"><div class="spec-preface"><p>评审日期：2026 年 10 月 22 日。</p>
+<p>本版确定从空画布、素材引用、生成、翻选历史结果，到抽出节点继续创作的完整使用规则。已讨论的产品方向在本版中保留，其余交互采用下文的默认方案，供本轮集中评审。本文描述重构后的目标行为。</p></div>
+<details class="spec-section"><summary>本版范围</summary><div class="spec-content"><p>以桌面浏览器为主要使用环境，支持多个个人画布、图像生成节点、视频生成节点、图片素材引用和历史结果牌堆。延续现有账号、个人资料、作品查看与下载功能。</p>
+<p>生成由用户逐个节点手动提交。本版不自动执行整条链路，不因输入变化自动生成。实时多人协作、视频作为模型输入的编辑流程和触屏专用操作留在后续版本。</p>
+<p>模型的具体接入名单随实现计划确定；模型支持的输入类型、数量、模式和参数必须按本文规则影响界面与提交校验。</p></div></details>
+<details class="spec-section"><summary>画布入口与基本操作</summary><div class="spec-content"><p>首次进入时创建一张空画布。再次进入时恢复上次打开的画布。左上角画布菜单提供新建、重命名和切换；新画布始终为空。</p>
+<div class="spec-table-wrap"><table><thead><tr><th scope="col">操作</th><th scope="col">本版规则</th></tr></thead><tbody><tr><td>新建生成节点</td><td>工具栏的加号或空白处右键菜单，选择图像节点或视频节点</td></tr><tr><td>拖入图片</td><td>在松开位置创建图片素材节点；多张图片按导入顺序排列</td></tr><tr><td>导入图片按钮</td><td>与拖图使用相同流程，在当前视野内创建素材节点</td></tr><tr><td>移动节点</td><td>拖动节点标题区域；图片、文字输入和连线区域各自处理相应操作</td></tr><tr><td>多选</td><td>点击空白处开始框选；Shift 点击增减选中项</td></tr><tr><td>平移</td><td>按住空格拖动，或按住鼠标中键拖动；触控板双指平移</td></tr><tr><td>缩放</td><td>鼠标滚轮或触控板捏合，以指针位置为中心；工具栏提供缩放和适应画布</td></tr><tr><td>删除</td><td>选中节点或连线后按 Delete；文字输入框中的删除键只编辑文字</td></tr><tr><td>撤销与重做</td><td>Ctrl 或 Cmd 加 Z 撤销；加 Shift 重做</td></tr></tbody></table></div>
+<p>导入中的素材显示上传状态。上传失败保留素材卡片，允许重试或删除；上传完成前不能提交使用该素材的生成任务。</p></div></details>
+<details class="spec-section"><summary>节点和内容区域</summary><div class="spec-content"><p>画布有图片素材节点、图像生成节点和视频生成节点。抽出历史结果会创建同类型的新生成节点。</p>
+<p>图片素材节点承载一张固定图片，可预览、下载和作为生成输入。其内容不跟随生成节点翻牌变化。</p>
+<p>生成节点包含结果预览与牌堆、文字描述区、引用缩略图、模型与参数、生成按钮和任务状态。选中节点时展开编辑区域，未选中时保留预览和状态。首尾帧缩略图始终位于文字描述区上方。</p>
+<p>一个生成节点分别保存以下三类内容：</p>
+<div class="spec-table-wrap"><table><thead><tr><th scope="col">内容</th><th scope="col">用途</th><th scope="col">什么时候变化</th></tr></thead><tbody><tr><td>本次生成设置</td><td>用户正在编辑的提示词、模型参数和图片引用</td><td>用户编辑、修改连线或上游顶部输出变化时</td></tr><tr><td>当前输出</td><td>牌堆顶部的那张成品，供下游引用</td><td>用户翻牌或新结果生成成功后</td></tr><tr><td>成品生成记录</td><td>每张成品生成时实际使用的文字、模型参数和输入图片</td><td>成品生成后保留原记录</td></tr></tbody></table></div>
+<p>调整设置不会改写已有成品。翻牌改变当前输出，同时保留正在编辑的设置。节点可显示“当前设置与此结果不同”，帮助用户辨认两者。</p></div></details>
+<details class="spec-section"><summary>图片引用与连线</summary><div class="spec-content"><p>从图片素材节点或已有图片结果的生成节点拖出连线，接入目标节点后，目标节点的引用区立即出现对应缩略图。生成节点的输出端明确显示“当前输出”，未产出图片时不能作为图片来源。</p>
+<p>同一图片可以引用到多个节点。参考图列表中重复连接同一来源时定位已有引用；首尾帧模式允许同一来源分别连接首帧和尾帧，各占一个位置。</p>
+<p>引用列表是有顺序的。新连接追加到末尾，用户可以拖动缩略图调整顺序。首尾帧模式通过交换按钮调整角色。</p>
+<p>连线与缩略图始终一一对应：删除缩略图会断开对应连线，断开连线会移除对应缩略图。只移除引用时，素材节点与已有成品继续保留。</p>
+<div class="spec-table-wrap"><table><thead><tr><th scope="col">输入场景</th><th scope="col">数量及校验</th></tr></thead><tbody><tr><td>图像节点的参考图</td><td>平台上限为 8 张；所选模型上限更低时采用模型上限</td></tr><tr><td>视频节点的参考图模式</td><td>平台上限为 8 张；所选模型上限更低时采用模型上限</td></tr><tr><td>视频节点的首尾帧模式</td><td>最多两张，首帧和尾帧各一个位置</td></tr><tr><td>没有图片</td><td>有文字且模型支持文字生成时允许提交</td></tr><tr><td>没有文字</td><td>有有效图片且模型允许图片单独作为输入时允许提交</td></tr><tr><td>文字和图片都为空</td><td>禁止生成，并指出需要添加的内容</td></tr></tbody></table></div>
+<p>上传与画布连线共用上述数量限制。达到上限后再连接图片，会提示已满；用户需要先移除旧引用再连接新图片。</p>
+<p>不允许连接自身或形成循环。来源类型不符合目标模型能力时，不建立连线，并在目标输入处说明原因。本版视频成品用于播放、下载和抽出后继续生成，视频成品暂不作为模型输入。</p></div></details>
+<details class="spec-section"><summary>视频节点的输入模式</summary><div class="spec-content"><p>视频节点优先默认使用所选模型支持的首尾帧模式；模型不支持首尾帧时使用其参考图模式。仅支持文字生成的模型隐藏图片模式。模式选择器只提供所选模型实际支持的选项。</p>
+<h3>首尾帧模式</h3>
+<p>文字描述区上方显示首帧、尾帧两个缩略图位置，中间有交换按钮。未放图片的位置保留名称和空位。</p>
+<div class="spec-table-wrap"><table><thead><tr><th scope="col">图片状态</th><th scope="col">初始位置</th><th scope="col">点击交换后的行为</th></tr></thead><tbody><tr><td>没有图片</td><td>两个位置为空</td><td>交换按钮不可用</td></tr><tr><td>只有图片 A</td><td>A 位于首帧</td><td>A 移到尾帧；再次点击换回</td></tr><tr><td>图片 A 与图片 B</td><td>按接入顺序分别放到首帧和尾帧</td><td>两张图片及其对应连线角色互换</td></tr></tbody></table></div>
+<p>已有一张图片位于尾帧时，新连接的图片进入空缺的首帧。删除其中一张只清空其原位置，剩余图片不自动改变角色。</p>
+<p>允许用户保留仅尾帧的配置；所选模型若不支持仅尾帧生成，生成按钮旁明确说明，并提示换回首帧或选择支持的模型。</p>
+<h3>参考图模式与模式切换</h3>
+<p>参考图按引用顺序显示，不分首帧和尾帧，可以拖动排序。</p>
+<p>从参考图切换到首尾帧时，按当前引用顺序取前两张，分别作为首帧和尾帧；只有一张时作为首帧。多余引用及对应连线被移除，来源素材和生成节点仍留在画布。界面提示移除了几张引用，并提供撤销。</p>
+<p>从首尾帧切回参考图时，按首帧、尾帧顺序保留当前存在的图片，不自动找回此前移除的引用。撤销模式切换可以恢复原模式、完整引用顺序和连线。</p></div></details>
+<details class="spec-section"><summary>历史牌堆与当前输出</summary><div class="spec-content"><p>每次成功生成一张成品，加入本节点牌堆并自动置顶；旧成品保留。牌堆显示当前序号和总数量，用户可以翻选或展开缩略图列表，将某张结果置顶。</p>
+<p>顶部结果是该节点的当前输出。翻牌后，所有直接连接到该节点的下游引用缩略图同步更新。下游已有成品保留，不自动重新生成。</p>
+<p>查看当前成品大图或播放视频不会改变顶部选择。每张结果均可查看生成记录、下载、使用本张设置、抽出为新节点或删除。</p>
+<p>“使用本张设置”将该成品生成时的提示词、模型参数和实际输入图片恢复到编辑区，覆盖当前编辑设置；该操作可撤销。恢复历史输入使用下一节的固定素材规则。</p>
+<p>删除顶部成品后，将牌堆中相邻的较新成品置顶；若没有较新成品则选择较旧成品。删除最后一张时清空输出，下游连线保留并标记来源暂无结果，相关节点不能提交依赖该图片的任务。删除成品可撤销。</p></div></details>
+<details class="spec-section"><summary>抽出为新生成节点</summary><div class="spec-content"><p>用户可以从展开的牌堆中把一张结果拖到画布空白处，也可以选择“抽出为新节点”。点击菜单操作时，新节点放在原节点附近的空位。</p>
+<p>抽出采用复制方式：原牌堆保留所选成品，原节点的顶部选择和已有下游连线不变。新节点使用相同的图像或视频类型，初始只有被抽出的这张成品，并将其置顶。</p>
+<p>新节点继承所选成品生成时的提示词、模型选择、全部适用参数、实际输入图片及其顺序和用途。继承依据是该成品的生成记录，原节点后来编辑的设置不会被混入。</p>
+<h3>历史图片如何显示在画布上</h3>
+<p>为准确保留当时使用的图片，抽出与“使用本张设置”统一引用固定素材节点：</p>
+<ol><li>画布上已有相同图片的固定素材节点时，复用该素材节点并建立输入连线。</li><li>没有可复用的固定素材节点时，在目标节点附近创建承载该张历史图片的固定素材节点，再连接到目标节点。</li><li>原来源节点的顶部结果不变。新增的固定素材节点标注图片的来源，用户可以移动、复用或重新连接。</li></ol>
+<p>这些固定素材保持各自图片内容；用户以后主动连接生成节点时，新连线照常跟随来源顶部输出。每条连线显示的来源与实际输入保持一致。</p>
+<p>抽出的新节点可以编辑设置、继续生成并形成自己的牌堆，也可以直接将初始成品引用到其他节点。继续生成仍可能产生不同结果，继承设置不承诺生成完全相同的画面。</p></div></details>
+<details class="spec-section"><summary>提交生成与任务反馈</summary><div class="spec-content"><p>用户点击“生成”时立即固定本次文字、模型参数、具体输入图片及用途，覆盖排队和运行全过程。之后的翻牌、换线或编辑只影响下一次提交。</p>
+<p>同一节点最多有一个排队或生成中的任务。等待期间生成按钮显示当前状态并防止重复提交；用户可以继续操作其他节点，也可以修改本节点的下一次生成设置。</p>
+<div class="spec-table-wrap"><table><thead><tr><th scope="col">状态</th><th scope="col">节点反馈</th><th scope="col">用户可以做什么</th></tr></thead><tbody><tr><td>上传或校验中</td><td>指出尚未就绪的图片或不符合要求的配置</td><td>编辑或修正，完成前不可提交</td></tr><tr><td>排队中</td><td>显示排队状态和取消入口</td><td>继续编辑下一次设置、移动节点、取消</td></tr><tr><td>模型准备中</td><td>显示正在准备模型及已等待时间</td><td>继续编辑下一次设置、取消</td></tr><tr><td>生成中</td><td>预览区域模糊，竖直光条从左到右循环移动</td><td>继续编辑下一次设置、取消、查看已有历史成品</td></tr><tr><td>成功</td><td>显示清晰的新成品，加入牌堆并置顶</td><td>翻牌、下载、抽出或继续生成</td></tr><tr><td>失败</td><td>显示失败原因，保留旧成品和编辑设置</td><td>重试同一次任务，或按当前设置重新生成</td></tr><tr><td>已取消</td><td>保留旧成品和编辑设置，停止生成反馈</td><td>修改设置并再次生成</td></tr></tbody></table></div>
+<p>模糊与光条只作用于生成预览区域，文字、参数和取消入口保持清晰。首次生成没有已有图片时使用中性占位；再次生成可用提交时顶部图片的模糊版本作为预览背景。排队与模型准备阶段显示对应文字，不假装已经开始绘制。</p>
+<p>生成预览不作为节点输出。完成前下游继续引用原有顶部成品；用户主动翻牌时，仍按新选中的顶部成品更新引用。</p>
+<p>任务结束后停止生成动画，只有实际成功返回才展示新成品。用户偏好减少动态效果时，使用静态生成状态。用户查看历史牌堆期间，任务状态仍可见。</p>
+<p>取消后先显示“取消中”，确认任务停止后再允许提交下一次。取消确认后到达的迟到结果不自动改变顶部或下游引用；若服务已先确认成功，则按成功结果展示。</p>
+<p>失败任务的“重试”沿用那次提交的固定输入；“按当前设置生成”提交新的设置。两种操作不自动改写编辑区。</p>
+<p>生成任务不因离开页面、切换画布或刷新而取消。重新打开画布恢复状态，不重复提交。服务中断导致失败时显示可重试状态，不自动补跑。</p></div></details>
+<details class="spec-section"><summary>输入变化与下游行为</summary><div class="spec-content"><p>仅编辑节点设置，不会改变其顶部成品，因此不会改变下游输入。翻牌或生成成功置顶后，才更新直接下游引用。</p>
+<p>如果下游当前设置或实际用图与其顶部成品的生成记录不同，显示“当前设置与此结果不同”，保留原成品并允许用户手动重新生成。差异消失时提示消失。</p>
+<p>变化不会越过未更换输出的节点继续传播。例如 A 换顶图会改变 B 的输入；B 仍输出原成品时，C 对 B 的引用保持不变。</p>
+<p>如果 B 在排队或生成过程中上游换图，本次任务仍使用提交时的图片。任务完成后新成品正常入牌堆；若 B 当前设置已经变化，差异提示继续保留。</p></div></details>
+<details class="spec-section"><summary>保存恢复与删除</summary><div class="spec-content"><p>每个账号可以创建多个个人画布。自动保存节点位置、连线、编辑设置、牌堆顺序与顶部选择，以及画布视野。界面明确显示保存中、已保存或保存失败。</p>
+<p>保存失败时保留当前浏览器中的未同步编辑并提供重试；有未保存内容时关闭页面给出提醒。刷新和重新打开后恢复画布与任务状态，任务实际执行状态以服务记录为准。</p>
+<p>编辑框先使用自身文字撤销；焦点离开输入框后，画布撤销处理移动、连线、模式切换、翻牌、抽出和删除。已提交的任务不会因撤销画布操作而自动取消，也不会因重做而再次提交；取消任务使用明确的取消入口。</p>
+<p>任何会移除排队或生成中节点的撤销、重做操作都暂不执行，并提示先取消该任务。任务确认结束后才允许继续操作，避免撤销创建或抽出时丢失正在运行的任务入口。</p>
+<p>删除节点会移除该节点及其关联连线，不删除其他节点或其他节点的成品。正在排队或生成的节点，先取消任务，确认结束后再删除。节点与成品的删除可在当前画布编辑历史中撤销。</p>
+<p>画布删除采用回收站，保留 30 天后再清理；其中有进行中任务时需要先取消。历史生成记录和仍被其他画布引用的媒体不随单个节点或画布删除而失效。</p></div></details>
+<details class="spec-section"><summary>模型选择与现有功能衔接</summary><div class="spec-content"><p>参数选项由所选模型能力决定，包含图像或视频类型、输入模式、参考图数量、画幅、分辨率、时长等。选项显示可支持范围，提交时再做同样检查。</p>
+<p>切换模型后保留共同支持的设置。不兼容的参数或输入标记出来，生成按钮暂不可用，并提供采用该模型默认参数的操作；不悄悄丢弃引用图片或更改首尾角色。明确切换首尾帧模式时，按已规定的前两张规则处理。</p>
+<p>现有账号和个人资料继续使用。旧作品在作品库中保留查看、播放和下载入口；旧图片作品可拖入画布成为固定素材。旧视频的画布导入和作为模型输入的操作在后续扩展。</p></div></details>
+<details class="spec-section"><summary>典型场景验收</summary><div class="spec-content"><div class="spec-table-wrap"><table><thead><tr><th scope="col">场景</th><th scope="col">预期行为</th></tr></thead><tbody><tr><td>拖入图片并连到图像节点</td><td>素材节点、连线与输入缩略图对应，上传未完成时不能提交</td></tr><tr><td>将唯一首帧换到尾帧</td><td>图片与角色移动到尾帧；模型不支持该输入时给出明确原因</td></tr><tr><td>交换两张首尾帧</td><td>缩略图和连线角色一起交换，实际提交使用交换后的角色</td></tr><tr><td>四张参考图切换首尾帧</td><td>只留下前两张输入，另外两条引用线移除，原素材节点保留；撤销恢复四张及顺序</td></tr><tr><td>切回参考图模式</td><td>只保留当前首尾图片，不自动恢复之前删除的输入</td></tr><tr><td>生成期间修改提示词或翻动上游牌堆</td><td>本次仍用提交时输入；新结果入牌堆后，必要时继续显示设置差异</td></tr><tr><td>A 换顶图并连接 B 再连接 C</td><td>B 输入更新但不自动生成；B 输出没变时 C 输入不变</td></tr><tr><td>从旧成品抽出新节点</td><td>原牌堆与原下游线保留，新节点继承旧成品的记录；历史图片通过固定素材准确显示</td></tr><tr><td>失败后重试</td><td>使用失败任务的原提交内容，不混入后来编辑的设置</td></tr><tr><td>刷新或重新打开画布</td><td>位置、输入、牌顶和任务状态恢复，不产生重复任务</td></tr><tr><td>删除节点后撤销</td><td>恢复节点和合法的关联连线，不重新提交已执行的任务</td></tr></tbody></table></div></div></details>
+<details class="spec-section"><summary>重构的可读性与注释要求</summary><div class="spec-content"><p>代码高度可读、注释充分且易于理解，是本次重构的强制要求。模块、函数和变量应表达实际职责。</p>
+<p>画布操作、编辑设置、成品生成记录、图片引用、任务执行、模型适配和保存恢复需要清楚的职责边界。核心模块应说明负责什么、输入输出和与其他模块的数据关系。</p>
+<p>关键函数应说明状态变化和异常处理；复杂分支需要解释业务原因。特别是翻牌为何只改变输出、任务为何固定提交时输入、抽出为何使用历史图片、撤销为何不会重发任务，都应有直接易懂的注释。</p>
+<p>实现与评审需能回答：数据来自哪里、哪些内容会变化、哪些记录保持不变、失败后如何恢复。修改规则时同步更新代码注释、使用文档和相关验证。</p></div></details></div>
+      </section>
+      <footer><a class="brand" href="#overview"><span class="brand-mark">V</span>V Studio</a><p>画布交互方案 · 第一版评审<br><span>交互示意用于解释设计，具体 GUI 视觉在实现阶段继续细化。</span></p><a href="#overview" class="text-button">回到开头 ↑</a></footer>
+    </main>
+  </div>
+  <noscript><div class="noscript-notice">浏览器未启用 JavaScript。文字规范可以阅读，动态示意需要启用 JavaScript。</div></noscript>
+  <script>
+/**
+ * 可视化方案文档的本地图形工具。
+ *
+ * 这些 SVG 只用于说明交互，避免把方案演示误认为真实生成结果。
+ * 所有图形直接嵌入 HTML，不依赖字体服务、远程图片或第三方图标库。
+ */
+(function exposeDocumentVisuals(global) {
+  'use strict';
+
+  // 同一插画会同时出现在节点、缩略图与历史记录里。
+  // 为每次调用创建独立 ID，防止 SVG 渐变引用到页面中的另一张插画。
+  let illustrationSequence = 0;
+
+  /** 转义插入 HTML / SVG 的文字，也可用于带引号的属性值。 */
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    })[character]);
+  }
+
+  /**
+   * 返回 600 × 360 的示意插画。variant 循环使用三组不同风景。
+   * label 是可选的角标，例如 A1、A2、B；调用方无需自行转义它。
+   */
+  function art(variant = 0, label = '') {
+    const numericVariant = Number(variant);
+    const selected = Number.isFinite(numericVariant)
+      ? ((Math.trunc(numericVariant) % 3) + 3) % 3
+      : 0;
+    const id = `doc-landscape-${++illustrationSequence}`;
+    const descriptions = ['蓝紫色山峰与平静湖面', '珊瑚色落日与沙丘', '青绿色群山与薄雾'];
+
+    const scenes = [
+      // A1：较冷的蓝紫色山湖，让变化前后的成品容易区分。
+      `<defs>
+        <linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#8b8ed5"/>
+          <stop offset="1" stop-color="#e5d8e8"/>
+        </linearGradient>
+        <linearGradient id="${id}-water" x1="0" y1="0" x2="0.8" y2="1">
+          <stop offset="0" stop-color="#9b9ed4"/>
+          <stop offset="1" stop-color="#454b83"/>
+        </linearGradient>
+        <linearGradient id="${id}-mountain" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#706aab"/>
+          <stop offset="1" stop-color="#414574"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#${id}-sky)" d="M0 0h600v360H0z"/>
+      <circle cx="423" cy="103" r="43" fill="#faf1df"/>
+      <path fill="#b4a7cf" d="M0 192 75 132 125 162 222 74 313 175 368 128 463 199 541 138 600 183v104H0z"/>
+      <path fill="#d9c9e2" d="m181 117 41-43 51 57-35-16-17 8-17-15z"/>
+      <path fill="url(#${id}-mountain)" d="M0 219 74 179 127 202 216 156 314 225 393 185 481 236 600 193v101H0z"/>
+      <path fill="url(#${id}-water)" d="M0 232c98-11 185 10 290 1s206 9 310-2v129H0z"/>
+      <path fill="#c9c5e6" opacity=".28" d="m423 232 19 20-36 4 57 16-66 8 91 32-144 10 54-33-39-14 48-13-14-12z"/>
+      <g fill="none" stroke="#ece4f2" stroke-linecap="round" opacity=".38">
+        <path d="M286 256h58m83-14h47M176 279h109m162 12h56M330 320h77m-252-11h50"/>
+      </g>
+      <path fill="#34395e" d="M0 278c29-12 49-10 75 4s66 33 99 39l43 39H0z"/>
+      <path fill="#34395e" d="M600 278c-31 9-53 25-78 44l-62 38h140z"/>
+      <path fill="#29304d" d="m45 273 13-37 13 37h-9v17h-8v-17zm32 14 16-49 16 49H98v20H88v-20z"/>`,
+
+      // A2：暖色落日与层叠沙丘，缩到小尺寸也能看出与 A1 的区别。
+      `<defs>
+        <linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#d78b91"/>
+          <stop offset="1" stop-color="#f7d9bc"/>
+        </linearGradient>
+        <linearGradient id="${id}-dune" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#e9aa8e"/>
+          <stop offset="1" stop-color="#b9636e"/>
+        </linearGradient>
+        <linearGradient id="${id}-foreground" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#a85e72"/>
+          <stop offset="1" stop-color="#754b68"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#${id}-sky)" d="M0 0h600v360H0z"/>
+      <circle cx="397" cy="123" r="56" fill="#fff1ce"/>
+      <path fill="#e9bbb0" d="M0 199c88-33 128-20 193-4 87 22 123-27 212-16 63 7 133 39 195 6v175H0z"/>
+      <path fill="#ce8d8c" d="M0 240c84 10 117-54 202-56 84-2 135 66 210 59 76-7 126-39 188-30v147H0z"/>
+      <path fill="url(#${id}-dune)" d="M0 247c86-44 145-37 217 2 73 40 141 66 230 38 63-20 112-47 153-34v107H0z"/>
+      <path fill="#f0bd9b" d="M0 247c86-44 145-37 217 2 46 25 83 43 130 46-70 0-121-23-166-42-60-25-113-33-181-6z"/>
+      <path fill="url(#${id}-foreground)" d="M0 344c96-17 122-69 217-67 82 2 154 77 240 53 48-13 88-47 143-44v74H0z"/>
+      <g fill="none" stroke="#f7d3b8" stroke-width="1.5" opacity=".52">
+        <path d="M320 303c34 9 66 8 97 0m-64 16c29 4 53 0 77-7M49 250c42-8 77-5 110 6"/>
+      </g>
+      <g fill="none" stroke="#865f78" stroke-width="2" stroke-linecap="round">
+        <path d="M126 110q8-8 16 0 8-8 16 0m27-25q6-6 12 0 6-6 12 0"/>
+      </g>`,
+
+      // B：青绿色薄雾山谷，可用于展示下游成品或抽出的独立节点。
+      `<defs>
+        <linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#91bbb5"/>
+          <stop offset="1" stop-color="#e3e7ce"/>
+        </linearGradient>
+        <linearGradient id="${id}-water" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#9bc5b8"/>
+          <stop offset="1" stop-color="#4c8983"/>
+        </linearGradient>
+        <linearGradient id="${id}-ridge" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#3b827a"/>
+          <stop offset="1" stop-color="#265e62"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#${id}-sky)" d="M0 0h600v360H0z"/>
+      <circle cx="185" cy="106" r="39" fill="#f2efd3"/>
+      <path fill="#acc7b7" d="M0 180 86 128 148 165 234 94 321 180 403 117 491 186 559 146 600 174v186H0z"/>
+      <path fill="#79a99d" d="M0 211 92 178 175 203 274 151 360 223 445 174 525 227 600 193v167H0z"/>
+      <path fill="#d3dfca" opacity=".64" d="M0 220c83-15 153 3 231-6s131-3 201 5 121 8 168-3v18c-77 8-142-6-215-1s-131 8-205-1S67 236 0 240z"/>
+      <path fill="url(#${id}-water)" d="M0 241c127-16 227 9 345-2 104-9 191 8 255-1v122H0z"/>
+      <path fill="#e7e6c7" opacity=".3" d="m185 239 23 9-37 12 52 9-70 16 67 11-97 29 147 35H98l35-41-17-15 35-24-20-11 33-16z"/>
+      <g fill="none" stroke="#e6ebd8" stroke-linecap="round" opacity=".44">
+        <path d="M274 266h66m-164 14h44m154 17h94M218 321h88m-211-1h56"/>
+      </g>
+      <path fill="url(#${id}-ridge)" d="M600 180c-43 27-58 52-98 73-33 18-36 38-81 51-37 11-72 25-101 56h280z"/>
+      <path fill="#245958" d="M0 289c38-8 68 13 98 26 32 14 56 19 84 45H0z"/>
+      <path fill="#1e4f50" d="m506 246 12-35 12 35h-8v15h-8v-15zm30-13 15-48 15 48h-10v22h-10v-22z"/>`,
+    ];
+
+    // 角标长度受限制只是为了保持图面整洁；无论长短都先进行 HTML 转义。
+    const labelText = String(label ?? '');
+    const shortLabel = Array.from(labelText).slice(0, 18).join('');
+    const labelWidth = Math.min(250, Math.max(48, Array.from(shortLabel).length * 14 + 26));
+    const badge = shortLabel
+      ? `<g transform="translate(22 20)">
+          <rect width="${labelWidth}" height="34" rx="17" fill="#fffdf9" fill-opacity=".92"/>
+          <text x="${labelWidth / 2}" y="22" text-anchor="middle" fill="#343044"
+            font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">${esc(shortLabel)}</text>
+        </g>`
+      : '';
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="600" height="360"
+      role="img" aria-label="${esc(labelText || descriptions[selected])}" focusable="false"
+      preserveAspectRatio="xMidYMid slice">${scenes[selected]}${badge}</svg>`;
+  }
+
+  // 图标统一使用 24 单位坐标。路径只负责轮廓，颜色由正文的 currentColor 决定。
+  const iconPaths = {
+    image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
+    video: '<rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/>',
+    link: '<path d="m10 13 4-4m-5 6-2 2a4 4 0 0 1-5-6l4-4a4 4 0 0 1 6 0m0 2 3-3a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"/>',
+    arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+    swap: '<path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/>',
+    play: '<path d="m8 5 11 7-11 7z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+    x: '<path d="m6 6 12 12M6 18 18 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chevron: '<path d="m9 5 7 7-7 7"/>',
+    download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+    settings: '<path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    history: '<path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7m2-4v5l3 2"/>',
+    save: '<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v6h9V3M7 21v-7h10v7"/>',
+    trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
+    undo: '<path d="M3 5v6h6m-6 0 4-4a8 8 0 1 1 1 12"/>',
+    cursor: '<path d="m4 3 16 10-7 1-4 7z"/>',
+    zoom: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/>',
+    nodes: '<rect x="2" y="8" width="6" height="8" rx="1.5"/><rect x="16" y="2" width="6" height="7" rx="1.5"/><rect x="16" y="15" width="6" height="7" rx="1.5"/><path d="M8 12h4V5.5h4m-4 6.5v6.5h4"/>',
+  };
+
+  /**
+   * 返回装饰用途的线性图标。按钮的可访问名称应由按钮本身提供。
+   * 未知名称回退为 image；尺寸只接受有效数值，防止属性注入。
+   */
+  function icon(name, size = 20) {
+    const numericSize = Number(size);
+    const safeSize = Number.isFinite(numericSize) && numericSize > 0 ? numericSize : 20;
+    const path = Object.prototype.hasOwnProperty.call(iconPaths, name) ? iconPaths[name] : iconPaths.image;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${safeSize}" height="${safeSize}"
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${path}</svg>`;
+  }
+
+  global.DocVisuals = Object.freeze({ art, icon, esc });
+})(globalThis);
+
+</script>
+  <script>
+/*
+ * V Studio 动态方案文档。
+ *
+ * 每个章节是一个独立的教学情景，只改变该章节的页面状态。
+ * 这里没有业务后端、文件上传或模型请求，也不把示例状态写入浏览器存储。
+ * 将示意拆成独立初始化函数，便于逐条对照规范、修改说明和检查交互。
+ */
+(() => {
+  'use strict';
+
+  const { art, icon, esc } = globalThis.DocVisuals;
+  const $ = (id) => document.getElementById(id);
+  const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+  const on = (id, action) => $(id).addEventListener('click', action);
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+
+  // 只有本文内预先声明的 SVG 插画及转义后的示例文字进入 innerHTML。
+  $$('[data-icon]').forEach((element) => { element.innerHTML = icon(element.dataset.icon); });
+  $$('[data-art]').forEach((element) => {
+    element.innerHTML = art(Number(element.dataset.art), element.dataset.artLabel || '');
+  });
+
+  const results = [
+    { name: 'A1', variant: 0, prompt: '湖面映着远山，清晨的光线柔和而安静。', reference: '素材 R1', model: 'Studio Image · 示意', ratio: '16:9', resolution: '1024' },
+    { name: 'A2', variant: 1, prompt: '沙丘与落日，暖色天空下的电影感构图。', reference: '素材 R2', model: 'Studio Image · 示意', ratio: '16:9', resolution: '1024' },
+    { name: 'A3', variant: 2, prompt: '青绿的山谷和蜿蜒河流，空气清澈明亮。', reference: '素材 R3', model: 'Studio Image · 示意', ratio: '16:9', resolution: '1024' },
+  ];
+
+  function selectButtons(selector, attribute, selected) {
+    $$(selector).forEach((button) => {
+      const active = button.getAttribute(attribute) === selected;
+      button.classList.toggle('selected', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function initDocumentControls() {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduced = media.matches;
+    const applyMotion = () => {
+      document.documentElement.classList.toggle('reduce-motion', reduced);
+      $('motion-toggle').setAttribute('aria-pressed', String(reduced));
+      $('motion-toggle').innerHTML = `${icon(reduced ? 'play' : 'pause')}<span>${reduced ? '动态已减少' : '减少动态'}</span>`;
+      document.dispatchEvent(new CustomEvent('document-motion-change', { detail: reduced }));
+    };
+    on('motion-toggle', () => { reduced = !reduced; applyMotion(); });
+    media.addEventListener('change', (event) => { reduced = event.matches; applyMotion(); });
+    applyMotion();
+
+    const chapters = $$('.chapter');
+    const navigation = $$('#chapter-nav a');
+    let scheduled = false;
+    function updateReadingPosition() {
+      const current = [...chapters].reverse().find((section) => section.getBoundingClientRect().top <= 150) || chapters[0];
+      navigation.forEach((link) => {
+        const active = link.hash === `#${current.id}`;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      $('reading-progress').style.width = `${scrollable > 0 ? Math.min(100, window.scrollY / scrollable * 100) : 100}%`;
+      scheduled = false;
+    }
+    window.addEventListener('scroll', () => {
+      if (!scheduled) { scheduled = true; requestAnimationFrame(updateReadingPosition); }
+    }, { passive: true });
+    window.addEventListener('resize', updateReadingPosition);
+    updateReadingPosition();
+
+    on('expand-reference', () => { $$('#full-spec details').forEach((item) => { item.open = true; }); });
+    on('collapse-reference', () => { $$('#full-spec details').forEach((item) => { item.open = false; }); });
+    // 打印展开全部细则，返回阅读后恢复读者原先展开的章节。
+    let openBeforePrint = null;
+    window.addEventListener('beforeprint', () => {
+      if (openBeforePrint) return;
+      openBeforePrint = $$('details').map((element) => [element, element.open]);
+      openBeforePrint.forEach(([element]) => { element.open = true; });
+    });
+    window.addEventListener('afterprint', () => {
+      openBeforePrint?.forEach(([element, wasOpen]) => { element.open = wasOpen; });
+      openBeforePrint = null;
+    });
+    on('print-doc', () => window.print());
+  }
+
+  function initGuiAndStory() {
+    const workspace = document.querySelector('.gui-mock');
+    const wire = workspace.querySelector('.gui-wire');
+    const outputPort = document.createElement('span');
+    const inputPort = document.createElement('span');
+    outputPort.className = 'gui-port gui-output-port';
+    inputPort.className = 'gui-port gui-input-port';
+    workspace.querySelector('.gui-source').append(outputPort);
+    workspace.querySelector('.gui-generator').append(inputPort);
+    // 节点位置会随屏幕宽度改变；连线端点以实际端口坐标计算，避免缩放后悬空。
+    function updateGuiWire() {
+      const bounds = wire.getBoundingClientRect();
+      const source = outputPort.getBoundingClientRect();
+      const target = inputPort.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const start = { x: source.left - bounds.left + source.width / 2, y: source.top - bounds.top + source.height / 2 };
+      const end = { x: target.left - bounds.left + target.width / 2, y: target.top - bounds.top + target.height / 2 };
+      const bend = Math.max(20, (end.x - start.x) * .5);
+      wire.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+      wire.querySelector('path').setAttribute('d', `M${start.x} ${start.y} C${start.x + bend} ${start.y} ${end.x - bend} ${end.y} ${end.x} ${end.y}`);
+    }
+    const resizeObserver = new ResizeObserver(updateGuiWire);
+    resizeObserver.observe(workspace);
+    resizeObserver.observe(workspace.querySelector('.gui-generator'));
+    const descriptions = {
+      empty: '首次进入或新建画布时为空。加号与右键菜单创建节点；导入的图片落在用户松开的位置。',
+      selected: '选中节点后展开编辑区：引用图片在文字上方，模型与参数在下方。未选中的节点保留预览和状态。',
+      generating: '生成时仅预览区域模糊，竖直光条从左向右移动。文字和参数保持清晰，任务输入已在提交时固定。',
+    };
+    $$('[data-gui]').forEach((button) => button.addEventListener('click', () => {
+      workspace.dataset.scene = button.dataset.gui;
+      const generating = button.dataset.gui === 'generating';
+      workspace.querySelector('.fake-generate').classList.toggle('gui-task-actions', generating);
+      workspace.querySelector('.fake-generate').innerHTML = generating
+        ? '<span>生成中 · 已固定本次输入</span><span class="gui-cancel">取消</span>'
+        : '✦ 生成图像';
+      selectButtons('[data-gui]', 'data-gui', button.dataset.gui);
+      $('gui-caption').textContent = descriptions[button.dataset.gui];
+      updateGuiWire();
+    }));
+
+    const steps = [
+      ['空白画布', '创建起点', '首次进入得到一张空白画布。先创建图像或视频节点，也可以先导入图片。', 'nodes'],
+      ['导入素材', '拖入图片', '把图片拖到画布中，松开的位置出现固定素材节点；多张图片按导入顺序排列。', 'image'],
+      ['连接引用', '线即输入', '从素材输出端连到生成节点。输入缩略图与引用连线同时出现，并遵循所选模型的能力。', 'link'],
+      ['描述与生成', '提交时固定', '输入文字、选择模型与参数，点击生成。本次输入立即固定；排队和生成期间仍能编辑下一次设置。', 'settings'],
+      ['翻选结果', '顶部即输出', '新成品自动放到牌堆顶部。翻到喜欢的一张，直接下游的引用随之更新，但不会自动生成。', 'history'],
+      ['抽出分支', '带着记录继续', '将选中成品抽出为新节点，继承当时的提示词、模型参数和固定历史图片，形成新的创作分支。', 'copy'],
+    ];
+    let index = 0;
+    let timer = null;
+    function renderStory() {
+      $('story-track').innerHTML = steps.map(([title, subtitle, , symbol], position) => `<button class="story-step ${position === index ? 'active' : ''} ${position < index ? 'complete' : ''}" data-step="${position}" aria-pressed="${position === index}"><span class="step-number">${icon(symbol)}</span><b class="step-title">${esc(title)}</b><small class="step-subtitle">${esc(subtitle)}</small></button>`).join('');
+      $('story-index').textContent = `${String(index + 1).padStart(2, '0')} / 06`;
+      $('story-copy').textContent = steps[index][2];
+      $('story-prev').disabled = index === 0;
+      $('story-next').disabled = index === steps.length - 1;
+      $('story-play').innerHTML = `${icon(timer ? 'pause' : 'play')}${timer ? '暂停流程' : '播放流程'}`;
+      $('story-play').setAttribute('aria-pressed', String(Boolean(timer)));
+    }
+    function stopStory() { clearInterval(timer); timer = null; renderStory(); }
+    on('story-prev', () => { stopStory(); index = Math.max(0, index - 1); renderStory(); });
+    on('story-next', () => { stopStory(); index = Math.min(steps.length - 1, index + 1); renderStory(); });
+    $('story-track').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-step]');
+      if (!button) return;
+      stopStory(); index = Number(button.dataset.step); renderStory();
+    });
+    on('story-play', () => {
+      if (timer) { stopStory(); return; }
+      if (index === steps.length - 1) index = 0;
+      timer = setInterval(() => {
+        if (index === steps.length - 1) { stopStory(); return; }
+        index += 1; renderStory();
+      }, 2600);
+      renderStory();
+    });
+    document.addEventListener('document-motion-change', (event) => { if (event.detail) stopStory(); });
+    renderStory();
+  }
+
+  function initNodeLayers() {
+    let selected = 0;
+    let edited = false;
+    function render() {
+      const result = results[selected];
+      const prompt = edited ? '把画面调整为夜色，加入星空与柔和的灯光。' : results[0].prompt;
+      $('draft-text').textContent = prompt;
+      $('draft-output-name').textContent = result.name;
+      $('draft-output-art').innerHTML = art(result.variant, result.name);
+      $('draft-record-text').textContent = `提示词：${result.prompt} 实际引用：${result.reference}；${result.model}，${result.ratio}，${result.resolution}。`;
+      $('draft-layer').classList.toggle('is-dirty', prompt !== result.prompt);
+      $('draft-caption').textContent = prompt !== result.prompt
+        ? '当前设置与此结果不同。编辑区保留你的草稿；当前输出与历史记录共同指向所选成品，下游只跟随当前输出。'
+        : '当前设置与顶部成品一致。试着只修改提示词，或翻到另一张成品，观察三份内容的变化。';
+    }
+    on('draft-edit', () => { edited = !edited; render(); });
+    on('draft-flip', () => { selected = (selected + 1) % 2; render(); });
+    on('draft-reset', () => { selected = 0; edited = false; render(); });
+    render();
+  }
+
+  function initConnections() {
+    function render(connected) {
+      $('connection-scene').classList.toggle('is-connected', connected);
+      $('connection-thumbnail').innerHTML = connected ? `<span class="reference-art">${art(0)}</span><span>素材 A · 参考图 1</span>` : '引用图片将出现在这里';
+      $('connection-label').textContent = connected ? '引用关系已建立' : '尚未引用';
+      $('connect-action').disabled = connected;
+      $('disconnect-action').disabled = !connected;
+      $('connection-caption').textContent = connected
+        ? '连线和引用缩略图同时出现。删除引用缩略图时，对应连线也会消失，左侧素材节点继续保留。'
+        : '没有引用时，不显示连接线。点击“建立引用”观察连线与缩略图同步出现。';
+    }
+    on('connect-action', () => render(true));
+    on('disconnect-action', () => render(false));
+    render(false);
+  }
+
+  function initVideoModes() {
+    // slots 分别代表首帧、尾帧；空位使用 null，删除和交换都不会偷偷移动另一张图。
+    let state = { mode: 'keyframes', slots: ['A', null], references: [], sources: ['A'] };
+    const undo = [];
+    const variantOf = (name) => 'ABCD'.indexOf(name) % 3;
+    const currentInputs = () => state.mode === 'keyframes' ? state.slots.filter(Boolean) : state.references;
+    function imageSlot(name, label, position, frame) {
+      return `<div class="${frame ? 'frame-slot' : 'reference-item'} ${name ? '' : 'is-empty'}"><div class="${frame ? 'frame-label' : 'reference-label'}">${esc(label)}${name ? `<button class="remove-reference" data-remove-input="${position}" aria-label="移除${esc(label)}图片">${icon('x', 14)}</button>` : ''}</div><div class="${frame ? 'frame-art' : 'reference-art'}">${name ? art(variantOf(name), name) : `<span>${icon('image', 24)}<small>未设置${esc(label)}</small></span>`}</div></div>`;
+    }
+    function render(message) {
+      const inputs = currentInputs();
+      $('video-sources').innerHTML = state.sources.map((name) => `<div class="source-card ${inputs.includes(name) ? 'active' : 'is-unused'}">${art(variantOf(name), name)}<small>${inputs.includes(name) ? '正在引用' : '仍在画布 · 未引用'}</small></div>`).join('');
+      selectButtons('[data-video-mode]', 'data-video-mode', state.mode);
+      $('video-inputs').innerHTML = state.mode === 'keyframes'
+        ? `<div class="frame-pair">${imageSlot(state.slots[0], '首帧', 0, true)}<button class="swap-button icon-button" id="video-swap" aria-label="交换首尾帧" ${inputs.length ? '' : 'disabled'}>${icon('swap')}</button>${imageSlot(state.slots[1], '尾帧', 1, true)}</div>`
+        : `<div class="reference-grid">${state.references.length ? state.references.map((name, index) => imageSlot(name, `参考 ${index + 1}`, index, false)).join('') : '<p class="empty-reference">没有参考图，可使用模型支持的文字生成。</p>'}</div>`;
+      $('video-undo').disabled = undo.length === 0;
+      if (message) $('video-caption').textContent = message;
+    }
+    $$('[data-video-preset]').forEach((button) => button.addEventListener('click', () => {
+      const preset = button.dataset.videoPreset;
+      state = preset === 'four'
+        ? { mode: 'reference', slots: [null, null], references: ['A', 'B', 'C', 'D'], sources: ['A', 'B', 'C', 'D'] }
+        : { mode: 'keyframes', slots: ['A', preset === 'two' ? 'B' : null], references: [], sources: preset === 'two' ? ['A', 'B'] : ['A'] };
+      undo.length = 0;
+      selectButtons('[data-video-preset]', 'data-video-preset', preset);
+      render(preset === 'four' ? '四张图片按 A、B、C、D 的顺序引用。切换到首尾帧，观察哪些输入会保留。' : preset === 'two' ? 'A 是首帧，B 是尾帧。点击中间的交换按钮，同时交换图片与角色。' : '唯一的 A 默认进入首帧。点击中间的交换按钮，可以把它移到尾帧。');
+    }));
+    $$('[data-video-mode]').forEach((button) => button.addEventListener('click', () => {
+      const mode = button.dataset.videoMode;
+      if (mode === state.mode) return;
+      undo.push(clone(state));
+      const inputs = currentInputs();
+      state.mode = mode;
+      if (mode === 'keyframes') {
+        state.slots = [inputs[0] || null, inputs[1] || null];
+        state.references = [];
+        const removed = Math.max(0, inputs.length - 2);
+        render(`按原顺序保留${inputs.slice(0, 2).join('、') || '零张图片'}。${removed ? `移除了 ${removed} 张多余引用及其连线，来源素材仍在画布。` : '首尾帧各有一个位置。'}可以撤销此次切换。`);
+      } else {
+        state.references = inputs;
+        state.slots = [null, null];
+        render(`参考图按首帧、尾帧顺序接收当前存在的 ${inputs.length} 张图片。之前移除的输入不会自动恢复。`);
+      }
+    }));
+    $('video-inputs').addEventListener('click', (event) => {
+      if (event.target.closest('#video-swap')) {
+        [state.slots[0], state.slots[1]] = [state.slots[1], state.slots[0]];
+        render(`角色已交换：首帧 ${state.slots[0] || '为空'}，尾帧 ${state.slots[1] || '为空'}。实际提交使用交换后的角色。`);
+      }
+      const remove = event.target.closest('[data-remove-input]');
+      if (remove) {
+        const index = Number(remove.dataset.removeInput);
+        if (state.mode === 'keyframes') state.slots[index] = null;
+        else state.references.splice(index, 1);
+        render('这张图片的引用与连线一起移除，来源节点保留。首尾帧的剩余图片保持原角色。');
+      }
+    });
+    on('video-undo', () => {
+      if (!undo.length) return;
+      state = undo.pop();
+      render(`已撤销切换，恢复${state.mode === 'reference' ? '参考图' : '首尾帧'}模式、原来的 ${currentInputs().length} 张图片、顺序及对应连线。`);
+    });
+    selectButtons('[data-video-preset]', 'data-video-preset', 'one');
+    render('唯一的 A 默认进入首帧。点击中间的交换按钮，可以把它移到尾帧。');
+  }
+
+  function initHistory() {
+    let selected = 0;
+    let extracted = null;
+    function render() {
+      const result = results[selected];
+      $('deck-card').innerHTML = art(result.variant, result.name);
+      $('deck-downstream').innerHTML = art(result.variant, `引用 ${result.name}`);
+      $('deck-active-name').textContent = result.name;
+      $('deck-count').textContent = `${selected + 1} / ${results.length}`;
+      $('deck-prev').disabled = selected === 0;
+      $('deck-next').disabled = selected === results.length - 1;
+      $('extracted-panel').hidden = !extracted;
+      if (extracted) {
+        $('extracted-panel').innerHTML = `<div class="extracted-art">${art(extracted.variant, `新节点 · ${extracted.name}`)}</div><div class="extracted-copy"><span class="scope-label current">已抽出 · 独立生成节点</span><h3>完整继承 ${esc(extracted.name)} 的生成记录</h3><p>${esc(extracted.prompt)}</p><p class="muted">${esc(extracted.model)} · ${esc(extracted.ratio)} · ${esc(extracted.resolution)}<br>实际输入：${esc(extracted.reference)} · 参考图 1</p><div class="extracted-input">${icon('link', 16)}固定历史素材 → 新节点，保留原有引用顺序和用途</div></div>`;
+        $('deck-caption').textContent = `原节点顶部现在是 ${result.name}，B 的引用随之更新。抽出的节点仍保留 ${extracted.name} 及它自己的历史设置和固定输入。原牌堆仍有 3 张成品。`;
+      } else {
+        $('deck-caption').textContent = `当前输出 ${result.name}，B 的引用同步为 ${result.name}。翻牌不重新生成 B；抽出后再翻牌，可观察独立分支的稳定性。`;
+      }
+    }
+    on('deck-prev', () => { selected = Math.max(0, selected - 1); render(); });
+    on('deck-next', () => { selected = Math.min(results.length - 1, selected + 1); render(); });
+    // 抽出读取所选结果的记录，并复制到新情景；以后翻牌不能改写这份记录。
+    on('deck-extract', () => { extracted = clone(results[selected]); render(); });
+    on('deck-reset', () => { selected = 0; extracted = null; render(); });
+    render();
+  }
+
+  function initGeneration() {
+    const timeline = [['queued', '排队'], ['preparing', '模型准备'], ['generating', '生成'], ['success', '成品入栈']];
+    let currentInput = 0;
+    let submittedInput = null;
+    let output = 0;
+    let status = 'idle';
+    let taskVersion = 0;
+    let timers = [];
+    const active = () => ['queued', 'preparing', 'generating', 'cancelling'].includes(status);
+    const statusLabels = { idle: '准备好开始演示', queued: '排队中', preparing: '模型准备中', generating: '正在生成', success: '生成成功', failed: '生成失败', cancelling: '取消中', cancelled: '已取消' };
+    function clearTaskTimers() { timers.forEach(clearTimeout); timers = []; taskVersion += 1; }
+    function later(delay, nextStatus, version) {
+      timers.push(setTimeout(() => {
+        // 取消和重置使旧任务版本失效，迟到回调不能覆盖新任务或当前输出。
+        if (taskVersion !== version) return;
+        status = nextStatus;
+        if (nextStatus === 'success') output = submittedInput;
+        render();
+      }, delay));
+    }
+    function render() {
+      $('task-current-label').textContent = results[currentInput].name;
+      $('task-current-art').innerHTML = art(currentInput, results[currentInput].name);
+      $('task-snapshot-label').textContent = submittedInput === null ? '提交后固定本次输入' : `本次任务输入：${results[submittedInput].name}（已固定）`;
+      $('task-preview').dataset.state = status;
+      $('task-preview').classList.toggle('is-generating', status === 'generating');
+      $('task-preview-art').innerHTML = art(output, status === 'success' ? '新成品 · 示意' : '已有成品 · 示意');
+      $('task-status-text').textContent = statusLabels[status];
+      $('task-status-icon').innerHTML = icon(status === 'success' ? 'check' : status === 'failed' ? 'x' : status === 'idle' ? 'play' : 'history', 26);
+      $('task-status-detail').textContent = status === 'idle' ? '整个流程约 7 秒，可随时取消'
+        : status === 'success' ? `使用 ${results[submittedInput].name} 完成，成功后新成品才进入牌堆`
+        : status === 'failed' ? '示例：服务中断。原有成品保留，可按原输入重试'
+        : status === 'cancelled' ? '取消已确认，旧成品与当前设置保留'
+        : status === 'cancelling' ? '等待停止确认，确认后才能再次提交'
+        : `使用已固定的 ${results[submittedInput].name}，当前编辑不会影响本次任务`;
+      $('task-start').disabled = active();
+      $('task-cancel').disabled = !active() || status === 'cancelling';
+      $('task-fail').disabled = !active() || status === 'cancelling';
+      $('task-retry').hidden = status !== 'failed';
+      const stage = timeline.findIndex(([key]) => key === status);
+      $('task-timeline').innerHTML = timeline.map(([key, label], index) => `<div class="timeline-step ${status === key ? 'active' : ''} ${stage > index ? 'complete' : ''}"><span>${stage > index ? '✓' : index + 1}</span><b>${label}</b></div>`).join('');
+      $('task-caption').textContent = submittedInput === null
+        ? '提交后立即切换上游图片，观察“当前引用”和“本次任务输入”的区别。'
+        : currentInput !== submittedInput
+          ? `当前引用已是 ${results[currentInput].name}，本次任务仍使用提交时的 ${results[submittedInput].name}。${status === 'success' ? '当前设置与新成品记录仍有差异。' : '新设置只作用于下一次提交。'}`
+          : `本次任务和当前引用都是 ${results[currentInput].name}。${status === 'failed' ? '重试沿用此次提交；点击“提交一次生成”则使用当前设置。' : status === 'success' ? '成功后新成品才会成为下游可以引用的输出。' : '可以切换上游，查看固定输入的规则。'}`;
+    }
+    function start(retry) {
+      if (active()) return;
+      clearTaskTimers();
+      // 普通提交读取当前输入；失败重试复用原快照，不混入之后的编辑。
+      if (!retry || submittedInput === null) submittedInput = currentInput;
+      status = 'queued';
+      const version = taskVersion;
+      later(1000, 'preparing', version);
+      later(2200, 'generating', version);
+      later(7000, 'success', version);
+      render();
+    }
+    on('task-start', () => start(false));
+    on('task-retry', () => start(true));
+    on('task-change', () => { currentInput = (currentInput + 1) % 2; render(); });
+    on('task-fail', () => {
+      if (!active() || status === 'cancelling') return;
+      clearTaskTimers(); status = 'failed'; render();
+    });
+    on('task-cancel', () => {
+      if (!active() || status === 'cancelling') return;
+      clearTaskTimers(); status = 'cancelling'; render();
+      later(650, 'cancelled', taskVersion);
+    });
+    on('task-reset', () => {
+      clearTaskTimers(); currentInput = 0; submittedInput = null; output = 0; status = 'idle'; render();
+    });
+    render();
+  }
+
+  function initPropagation() {
+    let a = 0;
+    let b = 0;
+    let bUsedInput = 0;
+    let running = false;
+    let timer = null;
+    const node = (name, title, variant, input, dirty, generating) => `<div class="chain-node ${dirty ? 'is-dirty' : ''} ${generating ? 'is-generating' : ''}"><div class="chain-heading"><b>${name}</b><span>${title}</span></div>${input ? `<div class="chain-input">当前输入：${input}</div>` : '<div class="chain-input">手动翻选顶部成品</div>'}<div class="chain-art">${art(variant)}</div><div class="chain-output">当前输出：${name === 'A' ? `A${a + 1}` : name === 'B' ? `B${b + 1}` : 'C1'}</div><p class="chain-status">${generating ? '正在生成 · 旧输出仍保留' : dirty ? '当前设置与此结果不同' : '输入与成品记录一致'}</p></div>`;
+    function render() {
+      $('chain-scene').innerHTML = node('A', '上游节点', a, null, false, false)
+        + `<div class="chain-arrow">${icon('arrow')}<small>更新 B 输入</small></div>`
+        + node('B', '中间节点', b % 3, `A${a + 1}`, a !== bUsedInput, running)
+        + `<div class="chain-arrow">${icon('arrow')}<small>取 B 当前输出</small></div>`
+        + node('C', '下游节点', 2, `B${b + 1}`, b !== 0, false);
+      $('chain-generate').disabled = running;
+      $('chain-caption').textContent = running
+        ? 'B 正在使用提交时的 A 生成。B 的旧成品继续作为输出，因此 C 仍引用原有图片。'
+        : a !== bUsedInput
+          ? `A 现在输出 A${a + 1}，B 的输入已更新，但仍输出 B${b + 1}。C 仍引用 B${b + 1}，变化没有越过 B。`
+          : b > 0 ? `B 的新成品 B${b + 1} 已置顶，C 的输入此时才更新。C 保留旧成品，等待用户手动生成。`
+            : '起始关系：B 引用 A1，C 引用 B1。先让 A 翻牌，再手动生成 B，观察两次变化的边界。';
+    }
+    on('chain-flip', () => { a = (a + 1) % 2; render(); });
+    on('chain-generate', () => {
+      if (running) return;
+      const snapshot = a;
+      running = true; render();
+      timer = setTimeout(() => { b += 1; bUsedInput = snapshot; running = false; render(); }, 1400);
+    });
+    on('chain-reset', () => { clearTimeout(timer); a = 0; b = 0; bUsedInput = 0; running = false; render(); });
+    render();
+  }
+
+  function initPersistence() {
+    let edited = false;
+    let saved = false;
+    let saving = false;
+    let reloading = false;
+    let timer = null;
+    function render() {
+      $('save-node').classList.toggle('is-edited', edited);
+      $('save-node').querySelector('[data-art]').innerHTML = art(edited ? 1 : 0);
+      $('save-node-text').textContent = edited ? '暖色沙丘 · A2' : '湖畔日落 · A1';
+      $('save-status').textContent = reloading ? '恢复中' : saving ? '保存中…' : '已保存';
+      $('save-status').classList.toggle('is-saving', saving);
+      $('save-canvas').classList.toggle('is-reloading', reloading);
+      $('save-note').textContent = reloading ? '读取最近成功保存的状态…' : saving ? '正在同步位置、提示词和顶部选择…' : '提示词、位置、顶部选择已保存';
+      $('save-edit').disabled = reloading;
+      $('save-reload').disabled = saving || reloading;
+    }
+    on('save-edit', () => {
+      edited = !edited; saving = true; clearTimeout(timer); render();
+      $('save-caption').textContent = '位置、草稿与顶部成品已修改。等待“已保存”后，试着重新打开。';
+      timer = setTimeout(() => {
+        saved = edited; saving = false; render();
+        $('save-caption').textContent = '画布状态已保存。点击“模拟重新打开”查看恢复；这个情景只在本页内运行。';
+      }, 850);
+    });
+    on('save-reload', () => {
+      if (saving || reloading) return;
+      reloading = true; render();
+      timer = setTimeout(() => {
+        edited = saved; reloading = false; render();
+        $('save-caption').textContent = '已恢复最近保存的位置、文字与顶部选择。真实产品同时恢复服务记录中的任务状态，不会重新提交任务。';
+      }, 900);
+    });
+    on('save-reset', () => {
+      clearTimeout(timer); edited = false; saved = false; saving = false; reloading = false; render();
+      $('save-caption').textContent = '先修改画布，再模拟重新打开，观察位置、文字和顶部结果的恢复。本情景仅在页面内演示。';
+    });
+    render();
+  }
+
+  function initAcceptance() {
+    const cases = [
+      ['connections', '导入与连接', '素材、引用缩略图与连线对应；上传未就绪时禁止提交。'],
+      ['video-modes', '唯一首帧换到尾帧', '保留正确角色；模型不支持时说明原因。'],
+      ['video-modes', '两张首尾帧互换', '缩略图、连线角色与实际提交保持一致。'],
+      ['video-modes', '四张参考图切首尾帧', '仅保留前两张，来源素材保留，撤销恢复完整列表。'],
+      ['video-modes', '切回参考图', '不自动恢复之前删除的输入。'],
+      ['generation', '生成期间编辑或翻牌', '本次固定输入保持不变，后续设置差异继续显示。'],
+      ['propagation', 'A → B → C 的变化', 'B 的输出没变时，C 的输入保持不变。'],
+      ['history', '从旧成品抽出', '原牌堆保留，新节点准确继承历史记录与固定输入。'],
+      ['generation', '失败后重试', '沿用失败任务的原提交，不混入之后的编辑。'],
+      ['persistence', '重新打开画布', '恢复位置、输入、牌顶和任务，不重复提交。'],
+      ['persistence', '删除后撤销', '恢复节点和合法连线，不重发已执行的任务。'],
+    ];
+    $('acceptance-list').innerHTML = cases.map(([target, title, description], index) => `<a class="acceptance-item" href="#${target}"><span class="acceptance-number">${String(index + 1).padStart(2, '0')}</span><span class="acceptance-copy"><b>${esc(title)}</b><small>${esc(description)}</small></span>${icon('arrow', 18)}</a>`).join('');
+  }
+
+  initDocumentControls();
+  initGuiAndStory();
+  initNodeLayers();
+  initConnections();
+  initVideoModes();
+  initHistory();
+  initGeneration();
+  initPropagation();
+  initPersistence();
+  initAcceptance();
+})();
+
+</script>
+</body>
+</html>

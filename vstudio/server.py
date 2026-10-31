@@ -16,6 +16,7 @@ from vstudio.task_queue import TaskCreateReq, TaskQueue, TaskStatus, VideoTask
 from vstudio.media import MAX_UPLOAD_BYTES, save_image, image_path, avatar_path, save_avatar
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+CANVAS_DOCUMENT = Path(__file__).resolve().parents[1] / "docs" / "canvas-usage.html"
 OUTPUTS_DIR = Path(settings.outputs_dir)
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -359,6 +360,19 @@ async def get_task_log(task_id: str, tail_lines: int = 100, current_user: User =
 # Static files and Web UI
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+@app.get("/temp", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/temp/", response_class=HTMLResponse, include_in_schema=False)
+async def serve_canvas_document():
+    """通过现有站点展示动态方案文档；每次读取构建文件，便于更新后直接刷新。"""
+    if not CANVAS_DOCUMENT.is_file():
+        raise HTTPException(status_code=404, detail="方案文档尚未生成")
+    # 只公开这一份 HTML；样式、脚本和插画已内嵌，无需开放整个文档目录。
+    return FileResponse(
+        CANVAS_DOCUMENT,
+        media_type="text/html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 @app.get("/", response_class=HTMLResponse)
 async def serve_index():
