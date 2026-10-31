@@ -20,6 +20,18 @@ class Config(BaseModel):
     model_start_timeout_seconds: int = 5400
     generation_timeout_seconds: int = 3600
 
+    # Budget for this shared GPU; weights are sized before starting SGLang.
+    gpu_device: str = os.getenv("VSTUDIO_GPU_DEVICE", os.getenv("CUDA_VISIBLE_DEVICES", "0").split(",")[0])
+    gpu_memory_mode: str = os.getenv("VSTUDIO_GPU_MEMORY_MODE", "auto")
+    gpu_reserve_gib: float = float(os.getenv("VSTUDIO_GPU_RESERVE_GIB", "16"))
+    gpu_working_gib: float = float(os.getenv("VSTUDIO_GPU_WORKING_GIB", "32"))
+    gpu_margin_gib: float = float(os.getenv("VSTUDIO_GPU_MARGIN_GIB", "4"))
+    dit_resident_layers: int = int(os.getenv("VSTUDIO_DIT_RESIDENT_LAYERS", "4"))
+    host_reserve_gib: float = float(os.getenv("VSTUDIO_HOST_RESERVE_GIB", "32"))
+    # Avoid locking nearly all host RAM on a shared machine. Staged transfers
+    # can be slower; keeping more DiT layers on GPU reduces their frequency.
+    pin_cpu_memory: bool = os.getenv("VSTUDIO_PIN_CPU_MEMORY", "0") in ("1", "true", "True")
+
     # Paths and environment
     h3_env: str = os.getenv("H3_ENV", "/mnt/data/majiale/conda-envs/h3-sglang")
     h3_root: str = os.getenv("H3_ROOT", "/mnt/data/majiale/MiniMax-H3")

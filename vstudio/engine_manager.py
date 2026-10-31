@@ -57,6 +57,7 @@ class EngineManager:
         try:
             cmd = [
                 "nvidia-smi",
+                "-i", settings.gpu_device,
                 "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw",
                 "--format=csv,noheader,nounits"
             ]
@@ -98,6 +99,9 @@ class EngineManager:
             "model_alive": self.runtime.alive,
             "loading_started_at": self.runtime.loading_started_at,
             "model_error": self.last_model_error,
+            "memory_plan": self.runtime.memory_plan.to_dict() if self.runtime.memory_plan else None,
+            "model_memory": dict(self.runtime.gpu_memory),
+            "model_log_name": self.runtime.model_log_path.name if self.runtime.model_log_path else None,
             "gpu": self.get_gpu_telemetry(),
         }
 

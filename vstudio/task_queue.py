@@ -61,6 +61,11 @@ class VideoTask(BaseModel):
     log_file_path: Optional[str] = None
     error_message: Optional[str] = None
     progress: int = 0  # 0 to 100
+    gpu_peak_mib: Optional[int] = None
+    gpu_min_free_mib: Optional[int] = None
+    gpu_sample_count: int = 0
+    gpu_sampling_started_at: Optional[float] = None
+    gpu_resident_layers: Optional[int] = None
 
 
 class TaskQueue:
