@@ -242,6 +242,9 @@
 
                   <p id="panel-state-detail" class="text-[11px] text-gray-500 leading-relaxed">模型未装入。提交任务会自动装入，也可手动装入。</p>
 
+                  <p id="panel-gpu-memory" class="text-[11px] text-gray-500 leading-relaxed">显存状态读取中…</p>
+                  <p id="panel-memory-plan" class="hidden text-[10px] text-gray-400 leading-relaxed"></p>
+
                   <div class="flex items-center space-x-2 pt-0.5">
                     <button id="btn-model-load" onclick="loadModelManually()" class="flex-1 py-1.5 rounded-full bg-black text-white text-[11px] font-semibold hover:bg-neutral-800 disabled:opacity-30 disabled:cursor-not-allowed transition">装入模型</button>
                     <button id="btn-model-unload" onclick="unloadModelManually()" class="flex-1 py-1.5 rounded-full bg-white border border-gray-200 text-gray-700 text-[11px] font-semibold hover:border-gray-300 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed transition">弹出模型</button>
@@ -709,7 +712,7 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=profile3"></script>
+  <script src="static/app.js?v=memory1"></script>
 
   <!-- Toast Stack (轻量通知，右下角自动消失) -->
   <div id="toast-stack" class="fixed bottom-5 right-5 z-[60] flex flex-col space-y-2 w-80 max-w-[calc(100vw-2.5rem)] pointer-events-none"></div>

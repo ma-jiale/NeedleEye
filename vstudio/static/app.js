@@ -1590,6 +1590,27 @@ function renderModelPanel() {
   const progressBox = document.getElementById('panel-load-progress');
   const bar = document.getElementById('panel-load-progress-bar');
   const eta = document.getElementById('panel-load-eta');
+  const memory = document.getElementById('panel-gpu-memory');
+  const planDetail = document.getElementById('panel-memory-plan');
+  const gib = value => Number.isFinite(Number(value)) && value !== null && value !== undefined
+    ? `${(Number(value) / 1024).toFixed(1)} GiB` : '暂无数据';
+  if (memory) {
+    const gpu = st.gpu;
+    const model = st.model_memory;
+    const parts = [gpu?.available ? `整卡剩余 ${gib(gpu.free_mb)}` : 'GPU 状态不可用'];
+    if (model?.available) {
+      parts.push(`模型占用 ${gib(model.model_mib)}`);
+      if (model.task_peak_mib != null) parts.push(`${st.state === 'BUSY' ? '本次' : '最近任务'}采样峰值 ${gib(model.task_peak_mib)}`);
+    }
+    memory.innerText = parts.join(' · ');
+  }
+  if (planDetail) {
+    const plan = st.memory_plan;
+    planDetail.classList.toggle('hidden', !plan);
+    if (plan) {
+      planDetail.innerText = `${plan.mode === 'auto' ? '自动分配' : '固定配置'} · DiT 常驻 ${plan.resident_layers}/${plan.total_layers} 层 · 共用余量 ${gib(plan.reserve_mib)}`;
+    }
+  }
   if (!dot || !label || !badge || !detail || !loadBtn || !unloadBtn) return;
 
   const hasActiveTask = allTasksCache.some(t => t.status === 'QUEUED' || t.status === 'PROCESSING');

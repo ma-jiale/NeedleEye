@@ -30,6 +30,14 @@ run('currentUser={username:"alice"}; allTasksCache=[task];');
 run('showTaskCard(task)');
 assert.equal(nodes.get('unified-task-card').classList.contains('hidden'),false);
 run('dismissTaskCard()');
+// The model panel distinguishes free card memory from this model's allocation.
+run('engineStatus={state:"BUSY",gpu:{available:true,free_mb:"69023"},model_memory:{available:true,model_mib:23918,task_peak_mib:25000},memory_plan:{mode:"auto",resident_layers:32,total_layers:50,reserve_mib:16384}};renderModelPanel()');
+assert.match(nodes.get('panel-gpu-memory').innerText,/整卡剩余 67\.4 GiB/);
+assert.match(nodes.get('panel-gpu-memory').innerText,/模型占用 23\.4 GiB/);
+assert.match(nodes.get('panel-gpu-memory').innerText,/采样峰值 24\.4 GiB/);
+assert.match(nodes.get('panel-memory-plan').innerText,/32\/50/);
+run('engineStatus={state:"IDLE",gpu:{available:false},model_memory:{available:false}};renderModelPanel()');
+assert.equal(nodes.get('panel-gpu-memory').innerText,'GPU 状态不可用');
 (async()=>{
  context.fetch=async()=>({ok:true,status:200,json:async()=>[task]});
  await run('pollTasks()');
