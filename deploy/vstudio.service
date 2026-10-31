@@ -1,0 +1,18 @@
+[Unit]
+Description=V Studio web and task worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/majiale/workspace/v-studio
+Environment=VSTUDIO_HOST=127.0.0.1
+Environment=VSTUDIO_PORT=7860
+Environment=ENGINE_MODE=server
+ExecStart=/bin/bash /home/majiale/workspace/v-studio/scripts/start-studio.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
