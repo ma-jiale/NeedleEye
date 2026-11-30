@@ -4,6 +4,15 @@
 
 ## 本地运行
 
+画布前端需要 Node.js 22.12+。首次启动或修改前端后，在仓库根目录构建浏览器原型，再启动下方的后端服务。
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+在浏览器打开 [本地画布](http://localhost:6990)。通过“添加节点”创建素材图片、生成图片或生成视频节点。点击节点上传图片、编辑草稿或查看原件，拖动连接点可指定参考图和视频首尾帧。已完成的生成节点可在详情中创建分支。开发时也可以在后端运行期间执行 `npm --prefix frontend run dev`，使用 Vite 打印的开发地址。
+
 在仓库根目录执行以下 PowerShell 命令。
 
 ```powershell
