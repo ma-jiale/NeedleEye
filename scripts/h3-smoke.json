@@ -1,9 +1,0 @@
-{
-  "task": "t2va",
-  "conditions": [],
-  "target": {
-    "short_edge": 768,
-    "aspect_ratio": "16:9",
-    "duration_seconds": 4
-  }
-}

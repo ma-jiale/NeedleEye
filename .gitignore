@@ -1,8 +1,5 @@
-outputs/
-inputs/
-*.mp4
-*.log
+/.venv/
+/workspace/
 __pycache__/
+.pytest_cache/
 *.py[cod]
-.DS_Store
-Screenshot*.png
