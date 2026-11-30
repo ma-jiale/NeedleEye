@@ -35,16 +35,19 @@ def create_app(workspace: Path = ROOT / "workspace"):
 
     app = FastAPI(title="NeedleEye", lifespan=lifespan)
 
-    async def broadcast(pid, node):
+    async def broadcast(pid, event):
         for ws in tuple(clients.get(pid, ())):
             try:
-                await ws.send_json({"type": "NODE_UPDATED", "project_id": pid, "node": node})
+                await ws.send_json({"project_id": pid, **event})
             except (OSError, WebSocketDisconnect, RuntimeError):
                 clients[pid].discard(ws)
 
     def changed(pid, node):
-        anyio.from_thread.run(broadcast, pid, node)
+        anyio.from_thread.run(broadcast, pid, {"type": "NODE_UPDATED", "node": node})
         return node
+
+    def graph_changed(pid):
+        anyio.from_thread.run(broadcast, pid, {"type": "GRAPH_UPDATED"})
 
     def rows(db, table, pid):
         return [row_data(r) for r in db.execute(
@@ -109,6 +112,10 @@ def create_app(workspace: Path = ROOT / "workspace"):
         defaults = {"gen_image": "codex", "gen_video": "video_api"}
         provider = body.provider or defaults.get(body.node_type)
         validate_provider(body.node_type, provider)
+        if body.node_type == "gen_video":
+            mode = body.params_json.setdefault("video_mode", "frames")
+            if mode not in ("text", "frames"):
+                raise HTTPException(422, "Invalid video generation mode")
         with transaction(database, write=True) as db:
             lookup(db, "projects", pid)
             nid = new_id()
@@ -142,6 +149,10 @@ def create_app(workspace: Path = ROOT / "workspace"):
             if "provider" in changes:
                 validate_provider(node["node_type"], changes["provider"])
             if "params_json" in changes:
+                if node["node_type"] == "gen_video":
+                    mode = node["params_json"].get("video_mode", "frames")
+                    if changes["params_json"].setdefault("video_mode", mode) != mode:
+                        raise HTTPException(422, "Video generation mode is fixed at creation")
                 changes["params_json"] = json.dumps(changes["params_json"])
             if changes:
                 fields = ", ".join(f"{key}=?" for key in changes)
@@ -165,6 +176,7 @@ def create_app(workspace: Path = ROOT / "workspace"):
             for key in ("file_path", "thumb_path", "last_frame_path"):
                 if asset[key]:
                     (workspace / asset[key].removeprefix("/media/")).unlink(missing_ok=True)
+        graph_changed(pid)
 
     @app.post(NODE + "/fork", status_code=201)
     def fork_node(pid: str, nid: str) -> NodeRecord:
@@ -186,7 +198,9 @@ def create_app(workspace: Path = ROOT / "workspace"):
     @app.post(EDGES, status_code=201)
     def create_edge(pid: str, body: Edge) -> EdgeRecord:
         with transaction(database, write=True) as db:
-            return insert_edge(db, pid, body, new_id())
+            edge = insert_edge(db, pid, body, new_id())
+        graph_changed(pid)
+        return edge
 
     @app.get(EDGES)
     def list_edges(pid: str) -> list[EdgeRecord]:
@@ -208,12 +222,15 @@ def create_app(workspace: Path = ROOT / "workspace"):
     def replace_edge(pid: str, eid: str, body: Edge) -> EdgeRecord:
         with transaction(database, write=True) as db:
             remove_edge(db, pid, eid)
-            return insert_edge(db, pid, body, eid)
+            edge = insert_edge(db, pid, body, eid)
+        graph_changed(pid)
+        return edge
 
     @app.delete(EDGE, status_code=204)
     def delete_edge(pid: str, eid: str):
         with transaction(database, write=True) as db:
             remove_edge(db, pid, eid)
+        graph_changed(pid)
 
     @app.post(NODE + "/upload")
     def upload(pid: str, nid: str, file: UploadFile) -> NodeRecord:

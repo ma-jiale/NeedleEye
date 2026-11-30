@@ -4,6 +4,17 @@
 
 ## 本地运行
 
+画布前端需要 Node.js 22.12+。首次启动或修改前端后，在仓库根目录构建浏览器原型，再启动下方的后端服务。
+
+```powershell
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+在浏览器打开 [本地画布](http://localhost:6990)。点击“新建项目”输入名称即可打开独立画布。节点和连线自动保存到本机，通过“保存项目”可确认或修改名称，通过项目列表可重新打开已有画布。
+
+“添加节点”提供素材图片、生成图片、文生视频和首尾帧生视频。点击节点上传图片、编辑草稿或查看原件。文生视频使用提示词，首尾帧生视频另有两个静态图片输入端口。已完成的生成节点可在详情中创建分支。开发时也可以在后端运行期间执行 `npm --prefix frontend run dev`，使用 Vite 打印的开发地址。
+
 在仓库根目录执行以下 PowerShell 命令。
 
 ```powershell
@@ -18,7 +29,7 @@ python -m venv .venv
 
 1. 向 `POST /api/projects` 提交 `{"name":"短片"}`。以下路径中的 `{pid}` 为返回的项目 ID。
 2. 向 `POST /api/projects/{pid}/nodes` 提交 `{"node_type":"source_image"}`，然后向 `.../nodes/{nid}/upload` 上传 multipart 表单字段 `file`。成功后，节点状态变为 `SUCCEEDED`。
-3. 在同一项目创建 `gen_image` 或 `gen_video` 节点。向 `.../edges` 提交 `source_node_id`、`target_node_id` 和 `port_type`。图像节点接受 `ref_image`，视频节点接受 `start_frame` 和 `end_frame`。
+3. 在同一项目创建 `gen_image` 或 `gen_video` 节点。视频节点创建时通过 `params_json.video_mode` 指定 `text` 或 `frames`，省略时沿用首尾帧模式。向 `.../edges` 提交 `source_node_id`、`target_node_id` 和 `port_type`。图像节点接受 `ref_image`，首尾帧视频节点接受 `start_frame` 和 `end_frame`，文生视频节点无输入端口。
 4. `GET /api/projects/{pid}` 返回完整画布。按节点的 `asset_id` 查找资产，用 `thumb_path` 显示缩略图，用 `file_path` 加载原件。这两个字段均可直接用作同源 URL。
 5. 连接 `/ws/projects/{pid}` 接收含 `type`、`project_id`、`node` 的 `NODE_UPDATED` 消息。重新连接后读取完整画布可恢复当前状态。
 
