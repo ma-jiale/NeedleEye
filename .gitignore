@@ -1,4 +1,5 @@
 /.venv/
+/.env
 /workspace/
 __pycache__/
 .pytest_cache/
