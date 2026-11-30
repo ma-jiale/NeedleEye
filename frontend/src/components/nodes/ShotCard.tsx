@@ -1,15 +1,16 @@
 import {memo} from 'react'
 import {Handle, Position, type Node, type NodeProps} from '@xyflow/react'
-import {titles,statuses,locked,type Asset,type Shot} from '../../api'
+import {choiceFor,titles,statuses,locked,type Asset,type Shot} from '../../api'
 
 export type ShotNode = Node<{shot:Shot;asset?:Asset},Shot['node_type']>
 export const ShotCard = memo(function ShotCard({data}:NodeProps<ShotNode>) {
   const {shot,asset} = data
   const video = shot.node_type==='gen_video'
-  const inputs = video ? [['start_frame','首帧'],['end_frame','尾帧']] :
+  const choice = choiceFor(shot)
+  const inputs = choice==='gen_video' ? [['start_frame','首帧'],['end_frame','尾帧']] :
     shot.node_type==='gen_image' ? [['ref_image','参考图']] : []
   return <article className="shot">
-    <header><strong>{titles[shot.node_type]}</strong><small>{statuses[shot.status]}</small></header>
+    <header><strong>{titles[choice]}</strong><small>{statuses[shot.status]}</small></header>
     {asset && <img className="thumb" src={asset.thumb_path} alt="素材缩略图" draggable={false}/>}
     {!asset && <p>{shot.node_type==='source_image'?'点击上传图片':shot.prompt || '点击编辑参数'}</p>}
     <div className="ports">

@@ -14,6 +14,9 @@ main {height:100dvh;display:flex;flex-direction:column}
 .project-label {display:flex;align-items:center;gap:14px;color:#64716f;font-size:13px}
 select,input,textarea {border:1px solid #d5dedd;border-radius:5px;background:white;padding:7px 10px;color:#223431}
 select {appearance:none}
+.bar-actions {display:flex;align-items:center;gap:6px;flex-shrink:0}
+.project-label {min-width:0}
+.project-label select {min-width:0}
 .project-label select {max-width:min(46vw,220px);min-width:100px;font-weight:550;text-overflow:ellipsis}
 .primary {background:#185653;color:white;padding:7px 16px;font-weight:550}
 .primary:hover {background:#124441}

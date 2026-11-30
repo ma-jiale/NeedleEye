@@ -112,6 +112,23 @@ def test_completed_node_and_fork(canvas, tmp_path):
         (src, image), (src, clone["id"])}
 
 
+def test_video_modes(canvas):
+    client, project = canvas
+    nodes = project + "/nodes"
+    source = node(client, project, "source_image")
+    upload(client, nodes + "/" + source)
+    for mode in ("text", "frames"):
+        created = client.post(nodes, json={"node_type": "gen_video", "params_json": {"video_mode": mode}})
+        assert created.status_code == 201
+        url = nodes + "/" + created.json()["id"]
+        assert client.patch(url, json={"params_json": {"duration": 8}}).json()["params_json"]["video_mode"] == mode
+        for port in ("start_frame", "end_frame"):
+            edge = client.post(project + "/edges", json={"source_node_id": source,
+                               "target_node_id": created.json()["id"], "port_type": port})
+            assert edge.status_code == (422 if mode == "text" else 201)
+        assert client.patch(url, json={"params_json": {"video_mode": "frames" if mode == "text" else "text"}}).status_code == 422
+
+
 def test_cycle_guard(canvas, tmp_path):
     client, project = canvas
     first = node(client, project, "gen_image")

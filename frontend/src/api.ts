@@ -1,7 +1,11 @@
 import type { Connection } from '@xyflow/react'
 
-export const titles = {source_image:'素材图片', gen_image:'生成图片', gen_video:'生成视频'} as const
-export type Kind = keyof typeof titles
+export const titles = {source_image:'素材图片', gen_image:'生成图片', text_video:'文生视频', gen_video:'首尾帧生视频'} as const
+export type Choice = keyof typeof titles
+type Kind = Exclude<Choice, 'text_video'>
+export function choiceFor(shot:Shot):Choice {
+  return shot.node_type==='gen_video' && shot.params_json.video_mode==='text' ? 'text_video' : shot.node_type
+}
 export type Port = 'ref_image' | 'start_frame' | 'end_frame'
 export const statuses = {DRAFT:'草稿', QUEUED:'排队中', RUNNING:'生成中', SUCCEEDED:'已完成', FAILED:'失败'}
 export interface Project { id:string; name:string }
@@ -37,6 +41,7 @@ export function canConnect(graph:Graph, c:Connection) {
   if (c.sourceHandle!==(asset.media_type==='video'?'last_frame':'image')) return false
   if (asset.media_type==='video' && !asset.last_frame_path) return false
   const port = c.targetHandle
+  if (choiceFor(to)==='text_video') return false
   if (to.node_type==='source_image' || (to.node_type==='gen_image' ? port!=='ref_image' : port!=='start_frame' && port!=='end_frame')) return false
   const neighbors = new Map<string,string[]>()
   for (const e of graph.edges) {

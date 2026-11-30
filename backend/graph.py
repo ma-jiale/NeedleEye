@@ -46,6 +46,8 @@ def insert_edge(db, project_id, edge: Edge, edge_id):
     source = lookup(db, "nodes", edge.source_node_id, project_id)
     target = lookup(db, "nodes", edge.target_node_id, project_id)
     editable_inputs(target)
+    if target["node_type"] == "gen_video" and target["params_json"].get("video_mode") == "text":
+        raise HTTPException(422, "Text-to-video nodes do not accept image inputs")
     ports = {"source_image": (), "gen_image": ("ref_image",),
              "gen_video": ("start_frame", "end_frame")}
     if edge.port_type not in ports[target["node_type"]]:

@@ -3,7 +3,7 @@ import {
   Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
   useOnViewportChange, type Edge, type XYPosition,
 } from '@xyflow/react'
-import {api,canConnect,locked,titles,type Kind,type Project,type Shot} from './api'
+import {api,canConnect,locked,titles,type Choice,type Project,type Shot} from './api'
 import {useCanvas} from './hooks/useCanvas'
 import {nodeTypes,type ShotNode} from './components/nodes/ShotCard'
 import {Inspector} from './components/Inspector'
@@ -19,13 +19,43 @@ function Zoom() {
   </Panel>
 }
 
-function Editor({project,projects,select}:{
-  project:Project;projects:Project[];select:(id:string)=>void
+function Editor({project,projects,select,onSaved,onCreated}:{
+  project:Project;projects:Project[];select:(id:string)=>void;onSaved:(p:Project)=>void;onCreated:(p:Project)=>void
 }) {
   const {graph,path,refresh,error,setError,offline} = useCanvas(project.id)
   const flow = useReactFlow<ShotNode,Edge>()
   const surface = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const saveDialog = useRef<HTMLDialogElement>(null)
+  const [creating,setCreating] = useState(false)
+  const [projectName,setProjectName] = useState(project.name)
+  const [saving,setSaving] = useState(false)
+  const [saved,setSaved] = useState(false)
+  const [saveError,setSaveError] = useState('')
+  const [pendingEdits,setPendingEdits] = useState(0)
+  useEffect(()=>{
+    if (!saved) return
+    const timer = window.setTimeout(()=>setSaved(false),1800)
+    return ()=>clearTimeout(timer)
+  },[saved])
+  function openProjectDialog(isNew:boolean) {
+    setCreating(isNew)
+    setProjectName(isNew?'':project.name)
+    setSaveError('')
+    saveDialog.current?.showModal()
+  }
+  async function submitProject() {
+    if (!projectName.trim() || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      const updated = await api<Project>(creating?'/api/projects':path,creating?'POST':'PATCH',{name:projectName.trim()})
+      saveDialog.current?.close()
+      if (creating) onCreated(updated)
+      else {onSaved(updated);setSaved(true)}
+    } catch(e) {setSaveError(String(e))}
+    finally {setSaving(false)}
+  }
   const [positions,setPositions] = useState<Record<string,XYPosition>>({})
   const [opened,setOpened] = useState('')
   const [edgeId,setEdgeId] = useState('')
@@ -45,9 +75,12 @@ function Editor({project,projects,select}:{
 
   async function perform(fn:()=>Promise<void>) {
     setError('')
+    setSaved(false)
+    setPendingEdits(n=>n+1)
     try {await fn()} catch(e) {setError(String(e))}
+    finally {setPendingEdits(n=>n-1)}
   }
-  async function create(kind:Kind) {
+  async function create(kind:Choice) {
     if (!surface.current || !graph) return
     menu.current?.hidePopover()
     const rect = surface.current.getBoundingClientRect()
@@ -56,7 +89,10 @@ function Editor({project,projects,select}:{
     while (nodes.some(n=>Math.abs(n.position.x-position.x)<235 && Math.abs(n.position.y-position.y)<150)) {
       position.x+=250
     }
-    await api(path+'/nodes','POST',{node_type:kind,pos_x:position.x,pos_y:position.y})
+    const video = kind==='gen_video' || kind==='text_video'
+    await api(path+'/nodes','POST',{node_type:video?'gen_video':kind,
+      params_json:video?{video_mode:kind==='text_video'?'text':'frames'}:{},
+      pos_x:position.x,pos_y:position.y})
     await refresh()
     void flow.setCenter(position.x+104,position.y+70,{zoom:flow.getZoom(),duration:180})
   }
@@ -64,12 +100,23 @@ function Editor({project,projects,select}:{
     <header className="bar">
       <label className="project-label">项目<select aria-label="项目" value={project.id} onChange={e=>select(e.target.value)}>
         {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="new">新建项目…</option>
       </select></label>
-      <button className="primary" disabled={!graph} onClick={()=>menu.current?.togglePopover()}>添加节点</button>
-      <div ref={menu} popover="auto" className="menu">{(Object.keys(titles) as Kind[]).map(k=>
+      <div className="bar-actions">
+      <button onClick={()=>openProjectDialog(true)}>新建项目</button>
+      <button disabled={!graph || pendingEdits>0} onClick={()=>openProjectDialog(false)} aria-live="polite">{saved?'已保存':'保存项目'}</button>
+      <button className="primary" disabled={!graph} onClick={()=>menu.current?.togglePopover()}>添加节点</button></div>
+      <div ref={menu} popover="auto" className="menu">{(Object.keys(titles) as Choice[]).map(k=>
         <button key={k} onClick={()=>void perform(()=>create(k))}>{titles[k]}</button>)}</div>
     </header>
+    <dialog ref={saveDialog} className="inspector" aria-label={creating?'新建项目':'保存项目'}>
+      <form onSubmit={e=>{e.preventDefault();void submitProject()}}>
+        <div className="dialog-head"><h2>{creating?'新建项目':'保存项目'}</h2></div>
+        <fieldset disabled={saving}><label>项目名称<input value={projectName} autoFocus required onChange={e=>setProjectName(e.target.value)}/></label></fieldset>
+        {saveError && <p role="alert">{saveError}</p>}
+        <footer><button type="button" onClick={()=>saveDialog.current?.close()}>取消</button>
+          <button className="primary" disabled={saving || !projectName.trim()}>{creating?'创建':saving?'正在保存':'保存'}</button></footer>
+      </form>
+    </dialog>
     <div className="surface" ref={surface}>
     {graph && <ReactFlow<ShotNode,Edge> nodes={nodes} edges={edges} nodeTypes={nodeTypes}
       fitView={!!nodes.length} fitViewOptions={{maxZoom:1,padding:0.2}} minZoom={0.15} maxZoom={2}
@@ -128,16 +175,9 @@ export default function App() {
   }
   useEffect(()=>{void start()},[])
   const project=projects.find(p=>p.id===pid)
-  async function select(id:string) {
-    if (id!=='new') {choose(id);return}
-    const name=window.prompt('项目名称')?.trim()
-    if (!name) return
-    try {
-      const p=await api<Project>('/api/projects','POST',{name})
-      setProjects(prev=>[...prev,p]);choose(p.id)
-    } catch(e) {setError(String(e))}
-  }
   if (error) return <div role="alert" className="notice">{error}<button onClick={()=>void start()}>重试</button></div>
-  return project ? <ReactFlowProvider key={pid}><Editor project={project} projects={projects} select={select}/></ReactFlowProvider> :
+  return project ? <ReactFlowProvider key={pid}><Editor project={project} projects={projects} select={choose}
+    onCreated={p=>{setProjects(prev=>[...prev,p]);choose(p.id)}}
+    onSaved={updated=>setProjects(prev=>prev.map(p=>p.id===updated.id?updated:p))}/></ReactFlowProvider> :
     <p className="loading">正在打开画布…</p>
 }

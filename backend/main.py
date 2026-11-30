@@ -112,6 +112,10 @@ def create_app(workspace: Path = ROOT / "workspace"):
         defaults = {"gen_image": "codex", "gen_video": "video_api"}
         provider = body.provider or defaults.get(body.node_type)
         validate_provider(body.node_type, provider)
+        if body.node_type == "gen_video":
+            mode = body.params_json.setdefault("video_mode", "frames")
+            if mode not in ("text", "frames"):
+                raise HTTPException(422, "Invalid video generation mode")
         with transaction(database, write=True) as db:
             lookup(db, "projects", pid)
             nid = new_id()
@@ -145,6 +149,10 @@ def create_app(workspace: Path = ROOT / "workspace"):
             if "provider" in changes:
                 validate_provider(node["node_type"], changes["provider"])
             if "params_json" in changes:
+                if node["node_type"] == "gen_video":
+                    mode = node["params_json"].get("video_mode", "frames")
+                    if changes["params_json"].setdefault("video_mode", mode) != mode:
+                        raise HTTPException(422, "Video generation mode is fixed at creation")
                 changes["params_json"] = json.dumps(changes["params_json"])
             if changes:
                 fields = ", ".join(f"{key}=?" for key in changes)

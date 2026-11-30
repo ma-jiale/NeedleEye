@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {locked,statuses,titles,type Asset,type Shot} from '../api'
+import {choiceFor,locked,statuses,titles,type Asset,type Shot} from '../api'
 
 interface Props {
   shot:Shot; asset?:Asset; close:()=>void
@@ -31,8 +31,9 @@ export function Inspector({shot,asset,close,action}:Props) {
     data.append('file',file)
     void run('/upload','POST',data)
   }
-  return <dialog ref={ref} onCancel={close} aria-label={titles[shot.node_type]} className="inspector">
-    <div className="dialog-head"><h2>{titles[shot.node_type]}</h2><button onClick={close}>关闭</button></div>
+  const title = titles[choiceFor(shot)]
+  return <dialog ref={ref} onCancel={close} aria-label={title} className="inspector">
+    <div className="dialog-head"><h2>{title}</h2><button onClick={close}>关闭</button></div>
     <small>{statuses[shot.status]}{asset && ' · '+asset.width+' × '+asset.height}</small>
     {asset && (asset.media_type==='image'? <img className="preview" alt="原图预览" src={asset.file_path}/> :
       <video className="preview" src={asset.file_path} controls preload="metadata"/>)}
