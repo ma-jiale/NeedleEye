@@ -40,8 +40,14 @@ export function Inspector({shot,asset,close,action}:Props) {
     {source && !asset && <label className="drop" onDragOver={e=>e.preventDefault()}
       onDrop={e=>{e.preventDefault();upload(e.dataTransfer.files[0])}}>
       选择或拖入图片<input type="file" accept="image/*" disabled={busy} onChange={e=>upload(e.target.files?.[0])}/></label>}
-    {!source && <form id="edit" onSubmit={e=>{e.preventDefault();void run('','PATCH',{provider,prompt,params_json:{
-      ...shot.params_json,...(video?{duration}:{aspect_ratio:ratio})}})}}>
+    {!source && <form id="edit" onSubmit={e=>{
+      e.preventDefault()
+      const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+      const generate = submitter?.value==='generate'
+      void run(generate?'/generate':'',generate?'POST':'PATCH',{
+        provider,prompt,params_json:{...shot.params_json,...(video?{duration}:{aspect_ratio:ratio})}
+      })
+    }}>
       <fieldset disabled={readonly || busy}>
         <label>提示词<textarea value={readonly?shot.prompt:prompt} onChange={e=>setPrompt(e.target.value)} rows={3}/></label>
         <div className="fields"><label>服务<select value={readonly?shot.provider ?? '':provider} onChange={e=>setProvider(e.target.value)}>
@@ -51,8 +57,11 @@ export function Inspector({shot,asset,close,action}:Props) {
           <label>画幅<input required pattern="[1-9][0-9]*:[1-9][0-9]*" value={ratio} onChange={e=>setRatio(e.target.value)}/></label>}</div>
       </fieldset></form>}
     {(error || shot.error_msg) && <p role="alert">{error || shot.error_msg}</p>}
-    <footer><button disabled={busy} onClick={()=>deleting?void run('','DELETE'):setDeleting(true)}>{deleting?'确认删除节点':'删除节点'}</button>
+    <footer><button disabled={busy || shot.status==='QUEUED' || shot.status==='RUNNING'} onClick={()=>deleting?void run('','DELETE'):setDeleting(true)}>{deleting?'确认删除节点':'删除节点'}</button>
       {!source && (shot.status==='SUCCEEDED'?<button className="primary" disabled={busy} onClick={()=>void run('/fork','POST')}>创建分支</button>:
-      !readonly && <button form="edit" className="primary" disabled={busy}>保存</button>)}</footer>
+      !readonly && <div><button form="edit" disabled={busy}>保存</button>
+        <button form="edit" value="generate" className="primary" disabled={busy || !prompt.trim()}>
+          {shot.status==='FAILED'?'重新生成':'生成'}
+        </button></div>)}</footer>
   </dialog>
 }

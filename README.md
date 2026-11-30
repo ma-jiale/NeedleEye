@@ -33,7 +33,17 @@ python -m venv .venv
 4. `GET /api/projects/{pid}` 返回完整画布。按节点的 `asset_id` 查找资产，用 `thumb_path` 显示缩略图，用 `file_path` 加载原件。这两个字段均可直接用作同源 URL。
 5. 连接 `/ws/projects/{pid}` 接收含 `type`、`project_id`、`node` 的 `NODE_UPDATED` 消息。重新连接后读取完整画布可恢复当前状态。
 
-已完成的生成节点可通过 `POST .../nodes/{nid}/fork` 复制成新草稿，同时保留所有上游连线。生成服务的接入安排在项目规范的第三阶段。
+## 生成图片与视频
+
+打开节点详情，填写提示词并点击“生成”。参数与排队状态在一个事务中保存；画布通过 WebSocket 接收排队、运行和完成状态。失败原因显示在详情里，修正配置或参数后可重试。已完成的生成节点点击“创建分支”可继承上游连线，在新草稿上继续生成。
+
+- **Codex 图片**使用本机已登录的 Codex CLI，每次启动独立的 `codex exec` 会话，附上所有参考图，并把目标 PNG 路径传给 CLI。机器需支持 Codex 图片生成。若服务进程找不到命令，可指定 `CODEX_BINARY`。
+- **外部图片**使用 OpenAI Images 兼容接口。无参考图时请求 `/images/generations`，有参考图时通过 multipart 调用 `/images/edits`。模型须支持所选操作。
+- **外部视频**使用火山方舟 Seedance 任务接口，提交后轮询并下载 MP4。文生视频使用提示词；首尾帧模式需至少连接一个静态帧，具体帧组合取决于所选模型。视频完成后由 FFmpeg 提取末帧，供下游节点连接。
+
+将仓库根目录的 `.env.example` 复制为 `.env`，填写所用服务的地址、密钥和模型并重启后端。视频需要安装 FFmpeg 或设置 `FFMPEG_BINARY`。默认通过 data URL 传送视频参考帧，若服务要求公网 HTTPS 地址，可设置 `ASSET_UPLOAD_URL` 指向自己的中转接口，或注入自定义 `AssetUploader`。
+
+API 调用 `POST /api/projects/{pid}/nodes/{nid}/generate` 接收与节点 PATCH 相同的 JSON 字段，可传 `{}` 使用已保存参数，成功入队返回 202。当前本地服务使用单个 Uvicorn worker；重启后被中断的任务会标为失败，供手动重试。
 
 ## 验证
 

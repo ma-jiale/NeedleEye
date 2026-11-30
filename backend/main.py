@@ -5,12 +5,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio
-from fastapi import FastAPI, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from .database import initialize, transaction
+from .generation import execute_generation, queue_generation
+from .providers.codex_cli import CodexProvider
+from .providers.external_api import ExternalAPIProvider
 from .graph import editable_inputs, insert_edge, lookup, new_id, row_data, validate_provider
 from .media import save_image
 from .models import Canvas, Edge, EdgeRecord, Node, NodeEdit, NodeRecord, Project, ProjectRecord
@@ -24,13 +28,20 @@ EDGES = PROJECT + "/edges"
 EDGE = EDGES + "/{eid}"
 
 
-def create_app(workspace: Path = ROOT / "workspace"):
+def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
+    load_dotenv(ROOT / ".env")
+    if providers is None:
+        external = ExternalAPIProvider()
+        providers = {"codex": CodexProvider(), "image_api": external, "video_api": external}
     database = workspace / "canvas.sqlite3"
     clients = defaultdict(set)
 
     @asynccontextmanager
     async def lifespan(app):
         initialize(database)
+        with transaction(database, write=True) as db:
+            db.execute("""UPDATE nodes SET status='FAILED',error_msg='本机服务中断，可重新生成。'
+                          WHERE status IN ('QUEUED','RUNNING')""")
         yield
 
     app = FastAPI(title="NeedleEye", lifespan=lifespan)
@@ -102,6 +113,9 @@ def create_app(workspace: Path = ROOT / "workspace"):
     def delete_project(pid: str):
         with transaction(database, write=True) as db:
             lookup(db, "projects", pid)
+            if db.execute("SELECT 1 FROM nodes WHERE project_id=? AND status IN ('QUEUED','RUNNING')",
+                          (pid,)).fetchone():
+                raise HTTPException(409, "请等待生成任务结束后再删除项目。")
             db.execute("DELETE FROM projects WHERE id=?", (pid,))
         folder = workspace / f"project_{pid}"
         if folder.exists():
@@ -137,10 +151,9 @@ def create_app(workspace: Path = ROOT / "workspace"):
         with transaction(database) as db:
             return lookup(db, "nodes", nid, pid)
 
-    @app.patch(NODE)
-    def edit_node(pid: str, nid: str, body: NodeEdit) -> NodeRecord:
+    def apply_edit(db, pid, nid, body):
         changes = body.model_dump(exclude_unset=True)
-        with transaction(database, write=True) as db:
+        if changes:
             node = lookup(db, "nodes", nid, pid)
             if changes.keys() - {"pos_x", "pos_y"}:
                 editable_inputs(node)
@@ -154,16 +167,30 @@ def create_app(workspace: Path = ROOT / "workspace"):
                     if changes["params_json"].setdefault("video_mode", mode) != mode:
                         raise HTTPException(422, "Video generation mode is fixed at creation")
                 changes["params_json"] = json.dumps(changes["params_json"])
-            if changes:
-                fields = ", ".join(f"{key}=?" for key in changes)
-                db.execute(f"UPDATE nodes SET {fields} WHERE id=?", (*changes.values(), nid))
-            node = lookup(db, "nodes", nid, pid)
+            fields = ", ".join(f"{key}=?" for key in changes)
+            db.execute(f"UPDATE nodes SET {fields} WHERE id=?", (*changes.values(), nid))
+        return lookup(db, "nodes", nid, pid)
+
+    @app.patch(NODE)
+    def edit_node(pid: str, nid: str, body: NodeEdit) -> NodeRecord:
+        with transaction(database, write=True) as db:
+            node = apply_edit(db, pid, nid, body)
+        return changed(pid, node)
+
+    @app.post(NODE + "/generate", status_code=202)
+    def generate(pid: str, nid: str, tasks: BackgroundTasks, body: NodeEdit) -> NodeRecord:
+        with transaction(database, write=True) as db:
+            apply_edit(db, pid, nid, body)
+            node, job = queue_generation(db, workspace, pid, nid)
+        tasks.add_task(execute_generation, database, pid, nid, job, providers[node["provider"]], changed)
         return changed(pid, node)
 
     @app.delete(NODE, status_code=204)
     def delete_node(pid: str, nid: str):
         with transaction(database, write=True) as db:
             node = lookup(db, "nodes", nid, pid)
+            if node["status"] in ("QUEUED", "RUNNING"):
+                raise HTTPException(409, "请等待生成任务结束后再删除节点。")
             if db.execute("""SELECT 1 FROM edges e JOIN nodes n ON n.id=e.target_node_id
                           WHERE e.source_node_id=? AND n.status IN
                           ('SUCCEEDED','RUNNING','QUEUED')""", (nid,)).fetchone():
@@ -272,7 +299,8 @@ def create_app(workspace: Path = ROOT / "workspace"):
         path = workspace / project_folder / kind / filename
         if not path.is_file():
             raise HTTPException(404, "Missing media")
-        return FileResponse(path)
+        media_types = {".webp": "image/webp", ".png": "image/png", ".mp4": "video/mp4"}
+        return FileResponse(path, media_type=media_types.get(path.suffix))
 
     dist = ROOT / "frontend" / "dist"
     if dist.is_dir():
