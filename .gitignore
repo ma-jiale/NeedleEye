@@ -1,8 +1,0 @@
-outputs/
-inputs/
-*.mp4
-*.log
-__pycache__/
-*.py[cod]
-.DS_Store
-Screenshot*.png
