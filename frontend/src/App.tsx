@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {
   Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
   useOnViewportChange, type Edge, type XYPosition,
@@ -163,8 +163,11 @@ export default function App() {
   const [projects,setProjects] = useState<Project[]>([])
   const [pid,setPid] = useState('')
   const [error,setError] = useState('')
-  function choose(id:string) {setPid(id);localStorage.setItem('needleeye.project',id)}
-  async function start() {
+  const choose = useCallback((id:string) => {
+    setPid(id)
+    localStorage.setItem('needleeye.project',id)
+  },[])
+  const start = useCallback(async () => {
     try {
       setError('')
       const list=await api<Project[]>('/api/projects')
@@ -172,8 +175,8 @@ export default function App() {
       setProjects(list)
       choose(list.find(p=>p.id===localStorage.getItem('needleeye.project'))?.id ?? list[0].id)
     } catch(e) {setError(String(e))}
-  }
-  useEffect(()=>{void start()},[])
+  },[choose])
+  useEffect(()=>{void start()},[start])
   const project=projects.find(p=>p.id===pid)
   if (error) return <div role="alert" className="notice">{error}<button onClick={()=>void start()}>重试</button></div>
   return project ? <ReactFlowProvider key={pid}><Editor project={project} projects={projects} select={choose}

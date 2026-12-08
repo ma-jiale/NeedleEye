@@ -1,5 +1,6 @@
-from io import BytesIO
+# Protect persisted canvas data, graph constraints and video frame extraction.
 import subprocess
+from io import BytesIO
 
 import imageio_ffmpeg
 import pytest

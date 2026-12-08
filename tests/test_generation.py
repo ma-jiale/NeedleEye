@@ -1,9 +1,10 @@
+# Protect the generation pipeline against lost references and incorrect retry state.
 import base64
+import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-import json
 from pathlib import Path
-import subprocess
 from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4

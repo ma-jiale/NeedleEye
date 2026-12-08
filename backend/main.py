@@ -6,18 +6,41 @@ from pathlib import Path
 
 import anyio
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    BackgroundTasks,
+    FastAPI,
+    HTTPException,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from .database import initialize, transaction
 from .generation import execute_generation, queue_generation
+from .graph import (
+    editable_inputs,
+    insert_edge,
+    lookup,
+    new_id,
+    row_data,
+    validate_provider,
+)
+from .media import save_image
+from .models import (
+    Canvas,
+    Edge,
+    EdgeRecord,
+    Node,
+    NodeEdit,
+    NodeRecord,
+    Project,
+    ProjectRecord,
+)
 from .providers.codex_cli import CodexProvider
 from .providers.external_api import ExternalAPIProvider
-from .graph import editable_inputs, insert_edge, lookup, new_id, row_data, validate_provider
-from .media import save_image
-from .models import Canvas, Edge, EdgeRecord, Node, NodeEdit, NodeRecord, Project, ProjectRecord
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = "/api/projects"

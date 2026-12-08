@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest>=8
 imageio-ffmpeg>=0.6
+ruff==0.17.6

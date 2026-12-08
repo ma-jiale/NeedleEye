@@ -30,7 +30,12 @@ export function useCanvas(pid:string) {
     }
     void refresh()
     connect()
-    return () => {stopped=true; ++revision.current; clearTimeout(timer); socket.close()}
+    return () => {
+      stopped = true
+      revision.current += 1 // Invalidate any refresh still in flight.
+      clearTimeout(timer)
+      socket.close()
+    }
   },[pid,refresh])
   return {graph,path,refresh,error,setError,offline}
 }
