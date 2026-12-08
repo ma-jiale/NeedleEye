@@ -1,89 +1,58 @@
-# AGENTS.md — AI Short-Film Node Canvas (MVP)
+# NeedleEye — AI 短片节点画布
 
-## 1. Project Overview & Core Philosophy
-A local-first, single-user infinite-canvas web application (`localhost`) dedicated to AI short-film pre-production and shot generation.
-- **First Principles:** Keep the data model flat, deterministic, and strictly scoped to the MVP. Avoid premature abstractions, unnecessary third-party SaaS dependencies, or complex state management frameworks.
-- **Runtime:** Accessed via browser at `http://localhost:6990` (a single FastAPI server hosting both REST/WebSocket APIs and the built frontend static files; Vite dev server may be used during development).
+## 1. 概述
+本地优先、单用户的无限画布 Web 应用，用于 AI 短片生成。
 
-## 2. Hard Scope Boundaries (DO NOT BUILD)
-Strictly exclude the following features in this version; do not implement them unprompted:
-- **NO** multi-track timeline editor, video trimming, audio tracks, or video stitching/exporting.
-- **NO** Video-to-Video (V2V) motion reference inputs. Video nodes only output their automatically extracted `last_frame` PNG static image for downstream image or video nodes to reference.
-- **NO** multi-turn or resumed (`--resume`) Codex sessions. Every image generation via Codex **MUST** start a brand-new, isolated Codex conversation.
-- **NO** in-place multi-version stacks inside a single node. Versioning is handled exclusively via **Graph Forking**.
-- **NO** user authentication, multi-user workspaces, or cloud database dependencies.
+## 2. 范围边界（不要做）
+- 不做多轨时间轴、视频剪辑、音轨处理、视频拼接或导出。
+- 不做视频生视频（V2V）动态参考输入；视频节点仅输出自动提取的末帧静态图 `last_frame`（PNG）。
+- 不做多轮或 `--resume` Codex 会话；每次 Codex 生图必须开启全新独立会话。
+- 不做单节点内多版本原地堆叠；版本管理一律通过图分支（Graph Forking）实现。
+- 不做用户认证、多用户空间或云端数据库。
 
-## 3. Tech Stack & Directory Structure
-- **Backend:** Python 3.11+, FastAPI, Uvicorn, SQLite (`aiosqlite` or standard library `sqlite3`), Pillow (thumbnail generation), FFmpeg CLI (extracting video last frames).
-- **Frontend:** React 18+, TypeScript, Vite, `@xyflow/react` (React Flow), Tailwind CSS.
-- **Repository Layout:**
-  ```text
-  /
-  ├── AGENTS.md
-  ├── backend/
-  │   ├── main.py              # FastAPI entry point, WebSocket manager, static file serving
-  │   ├── database.py          # SQLite connection & schema initialization
-  │   ├── models.py            # Pydantic request & response schemas
-  │   ├── providers/
-  │   │   ├── base.py          # BaseGenerator unified abstract interface
-  │   │   ├── codex_cli.py     # Stateless one-shot `codex exec` subprocess runner
-  │   │   └── external_api.py  # Pluggable HTTP adapters for external Image/Video APIs
-  │   └── media.py             # Local disk I/O, WebP thumbnailer, FFmpeg frame extractor
-  ├── frontend/
-  │   └── src/
-  │       ├── components/nodes/ # SourceImageNode, GenImageNode, GenVideoNode
-  │       ├── hooks/            # WebSocket real-time listener & API client
-  │       └── App.tsx           # React Flow main canvas & toolbar
-  └── workspace/               # Local project media storage directory (add to .gitignore)
-      └── project_{id}/
-          ├── assets/          # Full-resolution PNG / MP4 files
-          └── thumbs/          # Lightweight WebP thumbnails for canvas rendering
-## 4. Domain Model & SQLite Schema
+## 3. 技术栈与验证
 
-All graph edges transmit **static image paths** (`image` or `last_frame`). A `gen_video` node automatically exports its final frame as a PNG upon completion so downstream nodes can reference it seamlessly.
+- 后端：Python 3.11+、FastAPI、Uvicorn、SQLite（sqlite3）、Pillow（缩略图）、FFmpeg CLI（抽末帧）。
+- 前端：React 18+、TypeScript、Vite、`@xyflow/react`、Tailwind CSS。
 
-### Tables
+在仓库根目录用 PowerShell 执行（需已安装前端与测试依赖）：
+- 类型检查：`.\frontend\node_modules\.bin\tsc.cmd --noEmit -p frontend\tsconfig.json`
+- 前端构建：`npm.cmd --prefix frontend run build`
+- 运行测试：`.\.venv\Scripts\python.exe -m pytest -q`
+- Python 检查：`.\.venv\Scripts\python.exe tools\lint.py`（对 `backend/`、`tests/`、`tools/` 运行 Ruff 并统计行数）
+- 前端检查：`npm.cmd --prefix frontend run lint`（ESLint）
+单函数超 50 行或单文件超 300 行仅警告不阻断通过；汇报完成前必须修复所有报错。
 
-1. `projects`: `id (TEXT PK)`, `name (TEXT)`, `created_at (DATETIME)`
-2. `nodes`: `id (TEXT PK)`, `project_id (TEXT FK)`, `node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`, `pos_x (REAL)`, `pos_y (REAL)`, `provider (TEXT: 'codex' | 'image_api' | 'video_api')`, `prompt (TEXT)`, `params_json (TEXT)`, `status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`, `error_msg (TEXT)`, `asset_id (TEXT FK NULLABLE)`, `created_at (DATETIME)`
-3. `edges`: `id (TEXT PK)`, `project_id (TEXT FK)`, `source_node_id (TEXT FK)`, `target_node_id (TEXT FK)`, `port_type (TEXT: 'ref_image' | 'start_frame' | 'end_frame')`
-4. `assets`: `id (TEXT PK)`, `project_id (TEXT FK)`, `media_type (TEXT: 'image' | 'video')`, `file_path (TEXT)`, `thumb_path (TEXT)`, `last_frame_path (TEXT NULLABLE)`, `width (INT)`, `height (INT)`
+## 4. 数据模型（SQLite）
 
-## 5. Critical Behavioral Rules
+所有连线只传静态图路径（`image` 或 `last_frame`）。`gen_video` 完成后自动导出末帧 PNG 供下游引用。
 
-### A. Node Types & Port Validation
+1. `projects`：`id (TEXT PK)`、`name (TEXT)`、`created_at (DATETIME)`
+2. `nodes`：`id (TEXT PK)`、`project_id (TEXT FK)`、`node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`、`pos_x (REAL)`、`pos_y (REAL)`、`provider (TEXT: 'codex' | 'image_api' | 'video_api')`、`prompt (TEXT)`、`params_json (TEXT)`、`status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`、`error_msg (TEXT)`、`asset_id (TEXT FK NULLABLE)`、`created_at (DATETIME)`
+3. `edges`：`id (TEXT PK)`、`project_id (TEXT FK)`、`source_node_id (TEXT FK)`、`target_node_id (TEXT FK)`、`port_type (TEXT: 'ref_image' | 'start_frame' | 'end_frame')`
+4. `assets`：`id (TEXT PK)`、`project_id (TEXT FK)`、`media_type (TEXT: 'image' | 'video')`、`file_path (TEXT)`、`thumb_path (TEXT)`、`last_frame_path (TEXT NULLABLE)`、`width (INT)`、`height (INT)`
 
-1. **`source_image`:** Local image upload or drag-and-drop. Input ports: None. Output port: `image`.
-2. **`gen_image`:** Inputs: `ref_image` (0 to N incoming edges from any completed node's image or video last frame), `prompt`, `aspect_ratio`, `provider` (`codex` or external image API). Output port: `image`.
-3. **`gen_video`:** Inputs: `start_frame` (0 or 1 static image edge), `end_frame` (0 or 1 static image edge), `prompt`, `duration`, `provider` (external video API). Output ports: `video` (preview only) and `last_frame` (connectable to downstream `ref_image`, `start_frame`, or `end_frame` ports).
+## 5. 核心规则
 
-* Enforce Directed Acyclic Graph (DAG) acyclicity (reject connections that create cycles) and port cardinality limits (`start_frame` and `end_frame` each accept at most 1 incoming edge).
+### 节点与端口
 
-### B. Immutability & Graph Forking (Non-Destructive Branching)
+- `source_image`：本地上传或拖拽入图；无输入；输出 `image`。
+- `gen_image`：输入 `ref_image`（0–N 条已完成节点的图片或视频末帧）、`prompt`、`aspect_ratio`、`provider`（`codex` 或外部生图 API）；输出 `image`。
+- `gen_video`：输入 `start_frame`（0–1 条）、`end_frame`（0–1 条）、`prompt`、`duration`、`provider`（外部视频 API）；输出 `video`（仅预览）和 `last_frame`（可连下游 `ref_image`、`start_frame`、`end_frame`）。
+- 强制保证 DAG 无环；`start_frame` 和 `end_frame` 最多各接 1 条入边。
 
-* Once a `gen_image` or `gen_video` node reaches `SUCCEEDED`, its `prompt`, `provider`, `params_json`, and all incoming `edges` become **strictly read-only** in both the UI and backend API.
-* Clicking **"Fork / Branch"** on a completed node clones it into a new node in `DRAFT` status positioned slightly offset (e.g., `pos_x + 40, pos_y + 320`), duplicating all upstream incoming edges from the original node so the user can edit the prompt and regenerate while preserving full branch lineage.
+### 不可变性与图分支
 
-### C. Codex Provider Execution Contract
+- `gen_image` / `gen_video` 进入 `SUCCEEDED` 后，`prompt`、`provider`、`params_json` 及所有入边在前后端均只读。
+- 对已完成节点点「Fork / Branch」时，克隆为新的 `DRAFT` 节点（位置偏移如 `pos_x + 40, pos_y + 320`），并复制全部上游入边。
 
-* When `provider == "codex"`, the backend launches a **stateless, one-shot CLI subprocess** (e.g., `codex exec ...` without `--resume`), ensuring every image generation spawns a fresh, independent conversation visible in Codex Desktop.
-* Pass the prompt, the absolute local file paths of all connected reference images (`image` or `last_frame`), and the exact target output file path (`workspace/project_{id}/assets/{asset_id}.png`).
-* Upon subprocess exit, verify the target image file exists on disk, generate a corresponding WebP thumbnail in `thumbs/`, update SQLite state, and broadcast a `NODE_UPDATED` event via WebSocket.
+### Codex 执行约定
 
-### D. External Model API Contract
+- `provider == "codex"` 时启动无状态一次性子进程（不带 `--resume` 的 `codex exec ...`），确保每次生图在 Codex Desktop 中为全新独立会话。
+- 传入提示词、所有参考图（`image` / `last_frame`）本地绝对路径及目标输出路径（`workspace/project_{id}/assets/{asset_id}.png`）。
+- 退出后校验目标图片已落盘，在 `thumbs/` 生成 WebP 缩略图，更新 SQLite，并通过 WebSocket 广播 `NODE_UPDATED`。
 
-* Implement `ExternalAPIProvider` using a clean adapter pattern (e.g., an OpenAI/Flux-compatible image endpoint + an async polling video generation endpoint), configured via `.env` (`IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `VIDEO_API_KEY`, `VIDEO_API_BASE_URL`).
-* Include a pluggable `AssetUploader` hook (e.g., S3/OSS or a temporary file relay) to automatically convert local reference image paths into public HTTPS URLs when required by cloud model APIs.
+### 外部 API 约定
 
-### E. Canvas Performance Guardrail
+- 用适配器模式实现 `ExternalAPIProvider`（兼容 OpenAI/Flux 生图接口 + 异步轮询视频接口），从 `.env` 读取 `IMAGE_API_KEY`、`IMAGE_API_BASE_URL`、`VIDEO_API_KEY`、`VIDEO_API_BASE_URL`。
 
-* **NEVER** render full-resolution images or autoplaying `<video>` tags directly inside React Flow node cards.
-* Node cards must render only lightweight `thumb_path` (WebP) thumbnails by default. Clicking a node opens a lightweight preview modal (Lightbox Modal) that loads the full-resolution `file_path` (`<img>` or `<video controls>`).
-
-## 6. Execution Milestones & Verification Rules
-
-Implement this project strictly in the following order. Do not advance to the next milestone until the current one passes verification:
-
-1. **Milestone 1 (Backend Core & Media Pipeline):** Implement SQLite schema initialization, project/node/edge CRUD endpoints, local image upload, Pillow WebP thumbnail generation, FFmpeg video last-frame extraction, and WebSocket status broadcasting. Write `pytest` unit tests using a dummy image and sample MP4 and verify all tests pass.
-2. **Milestone 2 (Infinite Canvas UI):** Build the React Flow canvas with the 3 custom node types, typed port validation, Graph Forking interaction, full-resolution preview modal, and real-time WebSocket state synchronization. Verify the frontend builds cleanly (`npm run build`) with zero TypeScript errors.
-3. **Milestone 3 (Providers Integration & End-to-End Verification):** Implement `CodexProvider` (one-shot `codex exec` image generation) and `ExternalAPIProvider` (with mockable HTTP adapters). Verify the end-to-end flow: upload source image -> fork & generate image via Codex -> feed output into a video node to generate video.

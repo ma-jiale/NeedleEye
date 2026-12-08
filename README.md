@@ -10,13 +10,6 @@ NeedleEye is a local-first, node-based infinite canvas for AI short-film product
 
 ## Features
 
-- **Local-First Workspace**: Projects, node graphs, thumbnails, and original media are stored locally in `workspace/` with automatic persistence.
-- **Native Codex CLI Image Generation**: Launches an isolated `codex exec` session per run, attaching connected reference images and writing output directly to your target PNG path.
-- **Multi-Provider Image & Video Pipeline**: Supports OpenAI-compatible image endpoints (`/images/generations` and `/images/edits`) alongside Volcengine Ark Seedance for text-to-video and start/end-frame video generation.
-- **Automatic Shot Chaining**: Extracts the final frame of every completed video with FFmpeg so downstream image or video nodes can continue seamlessly from the last frame.
-- **Non-Destructive Branching**: Fork any completed generation node into a new draft while preserving all upstream connections for rapid shot iteration.
-- **Real-Time Sync & Open API**: Pushes live `queued`, `running`, `succeeded`, and `failed` node updates over WebSockets, backed by a documented REST API at `/docs`.
-
 ## Build from source
 
 ### Prerequisites
