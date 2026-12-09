@@ -84,6 +84,23 @@ def test_crud_ports_and_atomic_rewire(canvas):
     assert len(client.get("/api/projects").json()) == 1
 
 
+def test_legacy_completed_node_keeps_asset_and_renamed_label_after_restart(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        project = "/api/projects/" + client.post("/api/projects", json={"name": "Film"}).json()["id"]
+        url = project + "/nodes/" + node(client, project, "source_image")
+        asset = upload(client, url).json()["asset_id"]
+    with transaction(tmp_path / "canvas.sqlite3", write=True) as db:
+        db.execute("ALTER TABLE nodes DROP COLUMN display_name")
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.get(url).json()["display_name"] == ""
+        assert client.patch(url, json={"display_name": " 雨夜街口 "}).json()["display_name"] == "雨夜街口"
+        assert client.patch(url, json={"display_name": "invalid", "prompt": "changed"}).status_code == 409
+    with TestClient(create_app(tmp_path)) as client:
+        shot, = client.get(project).json()["nodes"]
+        assert (shot["display_name"], shot["status"], shot["asset_id"]) == ("雨夜街口", "SUCCEEDED", asset)
+        assert client.patch(url, json={"display_name": "  "}).json()["display_name"] == ""
+
+
 def test_completed_node_and_fork(canvas, tmp_path):
     client, project = canvas
     src = node(client, project, "source_image")

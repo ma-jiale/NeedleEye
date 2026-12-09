@@ -25,6 +25,7 @@ class Node(Input):
 
 
 class NodeEdit(Input):
+    display_name: str | None = None
     pos_x: float | None = None
     pos_y: float | None = None
     provider: Provider | None = None
@@ -44,6 +45,7 @@ class ProjectRecord(Project):
 
 
 class NodeRecord(Node):
+    display_name: str
     id: str
     project_id: str
     status: Literal["DRAFT", "QUEUED", "RUNNING", "SUCCEEDED", "FAILED"]

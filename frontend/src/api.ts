@@ -10,6 +10,7 @@ export type Port = 'ref_image' | 'start_frame' | 'end_frame'
 export const statuses = {DRAFT:'草稿', QUEUED:'排队中', RUNNING:'生成中', SUCCEEDED:'已完成', FAILED:'失败'}
 export interface Project { id:string; name:string }
 export interface Shot {
+  display_name:string;
   id:string; node_type:Kind; status:keyof typeof statuses; asset_id:string|null;
   pos_x:number; pos_y:number; provider:string|null; prompt:string;
   params_json:Record<string, unknown>; error_msg:string|null

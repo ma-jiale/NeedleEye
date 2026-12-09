@@ -178,10 +178,12 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
         changes = body.model_dump(exclude_unset=True)
         if changes:
             node = lookup(db, "nodes", nid, pid)
-            if changes.keys() - {"pos_x", "pos_y"}:
+            if changes.keys() - {"pos_x", "pos_y", "display_name"}:
                 editable_inputs(node)
             if any(v is None for k, v in changes.items() if k != "provider"):
                 raise HTTPException(422, "Null field value")
+            if "display_name" in changes:
+                changes["display_name"] = changes["display_name"].strip()
             if "provider" in changes:
                 validate_provider(node["node_type"], changes["provider"])
             if "params_json" in changes:
@@ -236,9 +238,9 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
                 raise HTTPException(409, "Fork requires a completed generation")
             clone = new_id()
             db.execute("""INSERT INTO nodes(id,project_id,node_type,pos_x,pos_y,
-                       provider,prompt,params_json)
+                       provider,prompt,params_json,display_name)
                        SELECT ?,project_id,node_type,pos_x+40,pos_y+320,provider,prompt,
-                       params_json FROM nodes WHERE id=?""", (clone, nid))
+                       params_json,display_name FROM nodes WHERE id=?""", (clone, nid))
             for e in db.execute("SELECT * FROM edges WHERE target_node_id=?", (nid,)).fetchall():
                 db.execute("INSERT INTO edges VALUES(?,?,?,?,?)",
                            (new_id(), pid, e["source_node_id"], clone, e["port_type"]))

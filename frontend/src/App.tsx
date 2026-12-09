@@ -68,11 +68,22 @@ function Editor({project,projects,select,onSaved,onCreated}:{
   const [edgeId,setEdgeId] = useState('')
   const [frameChoice,setFrameChoice] = useState<Connection|null>(null)
   const assets = useMemo(()=>new Map(graph?.assets.map(a=>[a.id,a])),[graph?.assets])
+  const perform = useCallback(async (fn:()=>Promise<void>) => {
+    setError('')
+    setSaved(false)
+    setPendingEdits(n=>n+1)
+    try {await fn()} catch(e) {setError(String(e))}
+    finally {setPendingEdits(n=>n-1)}
+  },[setError])
+  const renameNode = useCallback((id:string, name:string) => perform(async()=>{
+    await api(path+'/nodes/'+id,'PATCH',{display_name:name})
+    await refresh()
+  }),[path,refresh,perform])
   const nodes:ShotNode[] = useMemo(()=>graph?.nodes.map(shot=>({
     id:shot.id,type:shot.node_type,measured:layouts[shot.id]?.measured,
     position:layouts[shot.id]?.position ?? {x:shot.pos_x,y:shot.pos_y},
-    data:{shot,asset:assets.get(shot.asset_id || '')},
-  })) ?? [],[graph?.nodes,assets,layouts])
+    data:{shot,asset:assets.get(shot.asset_id || ''),renameNode},
+  })) ?? [],[graph?.nodes,assets,layouts,renameNode])
   const edges:Edge[] = useMemo(()=>graph?.edges.map(e=>({
     id:e.id,source:e.source_node_id,target:e.target_node_id,targetHandle:'input',
     sourceHandle:graph.nodes.find(n=>n.id===e.source_node_id)?.node_type==='gen_video'?'last_frame':'image',
@@ -82,13 +93,6 @@ function Editor({project,projects,select,onSaved,onCreated}:{
   const activeEdge = edges.find(e=>e.id===edgeId)
   const edgeTarget = graph?.nodes.find(n=>n.id===activeEdge?.target)
 
-  async function perform(fn:()=>Promise<void>) {
-    setError('')
-    setSaved(false)
-    setPendingEdits(n=>n+1)
-    try {await fn()} catch(e) {setError(String(e))}
-    finally {setPendingEdits(n=>n-1)}
-  }
   const imageImport = useCanvasImageImport(path, !!graph, refresh, perform)
   function connect(connection:Connection, port:Port) {
     setFrameChoice(null)

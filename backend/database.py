@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
     node_type TEXT NOT NULL CHECK(node_type IN ('source_image','gen_image','gen_video')),
     pos_x REAL NOT NULL, pos_y REAL NOT NULL, provider TEXT,
+    display_name TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL, params_json TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'DRAFT'
         CHECK(status IN ('DRAFT','QUEUED','RUNNING','SUCCEEDED','FAILED')),
@@ -51,3 +52,6 @@ def initialize(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with transaction(path) as db:
         db.executescript(SCHEMA)
+    with transaction(path, write=True) as db:
+        if "display_name" not in {row["name"] for row in db.execute("PRAGMA table_info(nodes)")}:
+            db.execute("ALTER TABLE nodes ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
