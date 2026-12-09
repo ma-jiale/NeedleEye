@@ -27,18 +27,29 @@ select {appearance:none}
 .zoom {display:flex;align-items:center;padding:3px;gap:1px;font-size:12px}
 .zoom span {min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
 .zoom button:last-child {border-left:1px solid #e1e6e5;border-radius:0 4px 4px 0}
-.shot {width:208px;background:white;border:1px solid #cbd5d3;border-radius:9px;box-shadow:0 2px 8px #273c390c}
-.shot:hover,.react-flow__node:focus-visible .shot {border-color:#749690}
-.shot header,.dialog-head,.inspector footer,.fields {display:flex;align-items:center;justify-content:space-between;gap:12px}
-.shot header {padding:13px 14px 9px}
-.shot small,.inspector small {font-size:11px;color:#62726f}
-.shot p {margin:2px 14px 10px;color:#576863;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.thumb {width:100%;height:114px;object-fit:contain;background:#eef2f1}
-.ports {position:relative;border-top:1px solid #e8edec;padding:7px 0;min-height:34px;color:#576963;font-size:11px}
-.input-port,.output-port {position:relative;line-height:20px;padding:0 12px}
-.output-port {position:absolute;right:0;top:50%;transform:translateY(-50%)}
-.react-flow__handle {width:9px;height:9px;border:2px solid white;background:#3c7571}
-.react-flow__handle:not(.connectable) {background:#adbab7}
+.shot {position:relative;width:208px;aspect-ratio:16/9;border-radius:12px;background:#252729;outline:1px solid #ffffff36}
+.shot:hover,.react-flow__node:focus-visible .shot {outline-color:#ffffffad}
+.shot .thumb {display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.shot-name {position:absolute;left:0;bottom:calc(100% + 6px);color:white;
+  font-size:12px;font-weight:400;line-height:1.4;white-space:nowrap}
+.shot .react-flow__handle {width:20px;height:20px;top:50%;transform:translateY(-50%);
+  border:0;background:transparent;color:white;opacity:0}
+.shot .react-flow__handle-left {left:0}
+.shot .react-flow__handle-right {right:0}
+/* Keep the measured handle on the edge. Its outer hit area spans the gap to the plus. */
+.shot .react-flow__handle::before {content:'';position:absolute;top:0;height:100%;width:26px}
+.shot .react-flow__handle::after {content:'+';position:absolute;top:0;display:grid;place-items:center;
+  width:20px;height:20px;border:1px solid #828689;border-radius:50%;background:#26282b;font:16px/1 Arial,sans-serif}
+.shot .react-flow__handle-left::before {right:100%}
+.shot .react-flow__handle-right::before {left:100%}
+.shot .react-flow__handle-left::after {right:calc(100% + 6px)}
+.shot .react-flow__handle-right::after {left:calc(100% + 6px)}
+.shot:hover .react-flow__handle,.react-flow__node:focus-visible .react-flow__handle {opacity:1}
+.shot .react-flow__handle:not(.connectable) {color:#8a8c8e;cursor:default}
+.shot .react-flow__handle.connectable:hover::after {background:#44484c;border-color:white}
+.frame-choice {display:flex;padding:3px;border-radius:7px;background:white;box-shadow:0 2px 8px #0004}
+.dialog-head,.inspector footer,.fields {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.inspector small {font-size:11px;color:#62726f}
 .react-flow__edge-path {stroke:#72918c;stroke-width:2}
 .react-flow__edge.selected .react-flow__edge-path {stroke:#164d46}
 .inspector {margin:auto;padding:20px 22px;width:min(460px,calc(100vw - 28px));max-height:90dvh;overflow:auto;background:white;color:inherit;border:1px solid #d2ddda;border-radius:12px;box-shadow:0 12px 50px #182d2729}

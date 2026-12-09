@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {
-  Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
-  useOnViewportChange, type Edge, type ReactFlowProps,
+  Background, ReactFlow, ReactFlowProvider, Panel, NodeToolbar, Position, useReactFlow,
+  useOnViewportChange, type Connection, type Edge, type ReactFlowProps,
 } from '@xyflow/react'
-import {api,canConnect,locked,titles,type Choice,type Project,type Shot} from './api'
+import {api,availablePorts,locked,titles,type Choice,type Port,type Project,type Shot} from './api'
 import {useCanvas} from './hooks/useCanvas'
 import {useCanvasImageImport} from './hooks/useCanvasImageImport'
 import {useNodeLayout} from './hooks/useNodeLayout'
@@ -66,6 +66,7 @@ function Editor({project,projects,select,onSaved,onCreated}:{
   const {layouts,onNodesChange,savePosition} = useNodeLayout(path,graph?.nodes,refresh)
   const [opened,setOpened] = useState('')
   const [edgeId,setEdgeId] = useState('')
+  const [frameChoice,setFrameChoice] = useState<Connection|null>(null)
   const assets = useMemo(()=>new Map(graph?.assets.map(a=>[a.id,a])),[graph?.assets])
   const nodes:ShotNode[] = useMemo(()=>graph?.nodes.map(shot=>({
     id:shot.id,type:shot.node_type,measured:layouts[shot.id]?.measured,
@@ -73,7 +74,7 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     data:{shot,asset:assets.get(shot.asset_id || '')},
   })) ?? [],[graph?.nodes,assets,layouts])
   const edges:Edge[] = useMemo(()=>graph?.edges.map(e=>({
-    id:e.id,source:e.source_node_id,target:e.target_node_id,targetHandle:e.port_type,
+    id:e.id,source:e.source_node_id,target:e.target_node_id,targetHandle:'input',
     sourceHandle:graph.nodes.find(n=>n.id===e.source_node_id)?.node_type==='gen_video'?'last_frame':'image',
     selected:e.id===edgeId,
   })) ?? [],[graph,edgeId])
@@ -89,6 +90,13 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     finally {setPendingEdits(n=>n-1)}
   }
   const imageImport = useCanvasImageImport(path, !!graph, refresh, perform)
+  function connect(connection:Connection, port:Port) {
+    setFrameChoice(null)
+    void perform(async()=>{
+      await api(path+'/edges','POST',{source_node_id:connection.source,target_node_id:connection.target,port_type:port})
+      await refresh()
+    })
+  }
   async function create(kind:Choice) {
     if (!surface.current || !graph) return
     menu.current?.hidePopover()
@@ -132,13 +140,20 @@ function Editor({project,projects,select,onSaved,onCreated}:{
       deleteKeyCode={null} edgesReconnectable={false} multiSelectionKeyCode={null}
       onNodesChange={onNodesChange}
       onNodeDragStop={(_e,n)=>void perform(()=>savePosition(n.id,n.position))}
-      onNodeClick={(_e,n)=>{setEdgeId('');setOpened(n.id)}}
-      onEdgeClick={(_e,e)=>setEdgeId(e.id)} onPaneClick={()=>setEdgeId('')}
-      isValidConnection={c=>canConnect(graph,{source:c.source,target:c.target,sourceHandle:c.sourceHandle??null,targetHandle:c.targetHandle??null})}
-      onConnect={c=>void perform(async()=>{
-        await api(path+'/edges','POST',{source_node_id:c.source,target_node_id:c.target,port_type:c.targetHandle})
-        await refresh()
-      })} proOptions={{hideAttribution:true}}>
+      onNodeClick={()=>{setEdgeId('');setFrameChoice(null)}}
+      onNodeDoubleClick={(_e,n)=>setOpened(n.id)}
+      onEdgeClick={(_e,e)=>{setEdgeId(e.id);setFrameChoice(null)}} onPaneClick={()=>{setEdgeId('');setFrameChoice(null)}}
+      isValidConnection={c=>availablePorts(graph,{...c,sourceHandle:c.sourceHandle??null,targetHandle:c.targetHandle??null}).length>0}
+      onConnectStart={()=>setFrameChoice(null)}
+      onConnect={c=>{
+        const ports = availablePorts(graph,c)
+        if (ports.length===1) connect(c,ports[0])
+        else if (ports.length>1) setFrameChoice(c)
+      }} proOptions={{hideAttribution:true}}>
+      {frameChoice && <NodeToolbar nodeId={frameChoice.target} position={Position.Left} isVisible offset={18}>
+        <div className="frame-choice">{availablePorts(graph,frameChoice).map(port=>
+          <button key={port} onClick={()=>connect(frameChoice,port)}>{port==='start_frame'?'首帧':'尾帧'}</button>)}</div>
+      </NodeToolbar>}
       <Background gap={18} size={0.75} color="#becdce"/><Zoom/>
       {activeEdge && edgeTarget && !locked(edgeTarget) && <Panel position="bottom-left"><button className="panel-action" onClick={()=>void perform(async()=>{
         await api(path+'/edges/'+edgeId,'DELETE');setEdgeId('');await refresh()

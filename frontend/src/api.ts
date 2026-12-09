@@ -33,6 +33,12 @@ export async function api<T>(url:string, method='GET', data?:unknown):Promise<T>
   return response.status === 204 ? undefined as T : response.json()
 }
 export const locked = (s:Shot) => ['SUCCEEDED','RUNNING','QUEUED'].includes(s.status)
+export function availablePorts(graph:Graph, connection:Connection):Port[] {
+  if (connection.targetHandle!=='input') return []
+  const candidates:Port[] = graph.nodes.find(n=>n.id===connection.target)?.node_type==='gen_video'
+    ? ['start_frame','end_frame'] : ['ref_image']
+  return candidates.filter(targetHandle=>canConnect(graph,{...connection,targetHandle}))
+}
 export function canConnect(graph:Graph, c:Connection) {
   const from = graph.nodes.find(n=>n.id===c.source)
   const to = graph.nodes.find(n=>n.id===c.target)
