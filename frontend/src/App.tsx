@@ -1,10 +1,11 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {
   Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
-  useOnViewportChange, type Edge, type XYPosition,
+  useOnViewportChange, type Edge, type ReactFlowProps, type XYPosition,
 } from '@xyflow/react'
 import {api,canConnect,locked,titles,type Choice,type Project,type Shot} from './api'
 import {useCanvas} from './hooks/useCanvas'
+import {useCanvasImageImport} from './hooks/useCanvasImageImport'
 import {nodeTypes,type ShotNode} from './components/nodes/ShotCard'
 import {Inspector} from './components/Inspector'
 
@@ -17,6 +18,11 @@ function Zoom() {
     <button onClick={()=>void flow.zoomIn()}>放大</button>
     <button onClick={()=>void flow.fitView({padding:0.2,maxZoom:1})}>适应画布</button>
   </Panel>
+}
+
+function ProjectFlow(props:ReactFlowProps<ShotNode,Edge>) {
+  const [fitOnOpen] = useState(() => Boolean(props.nodes?.length))
+  return <ReactFlow {...props} fitView={fitOnOpen}/>
 }
 
 function Editor({project,projects,select,onSaved,onCreated}:{
@@ -80,6 +86,7 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     try {await fn()} catch(e) {setError(String(e))}
     finally {setPendingEdits(n=>n-1)}
   }
+  const imageImport = useCanvasImageImport(path, !!graph, refresh, perform)
   async function create(kind:Choice) {
     if (!surface.current || !graph) return
     menu.current?.hidePopover()
@@ -117,9 +124,9 @@ function Editor({project,projects,select,onSaved,onCreated}:{
           <button className="primary" disabled={saving || !projectName.trim()}>{creating?'创建':saving?'正在保存':'保存'}</button></footer>
       </form>
     </dialog>
-    <div className="surface" ref={surface}>
-    {graph && <ReactFlow<ShotNode,Edge> nodes={nodes} edges={edges} nodeTypes={nodeTypes}
-      fitView={!!nodes.length} fitViewOptions={{maxZoom:1,padding:0.2}} minZoom={0.15} maxZoom={2}
+    <div className="surface" ref={surface} {...imageImport}>
+    {graph && <ProjectFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+      fitViewOptions={{maxZoom:1,padding:0.2}} minZoom={0.15} maxZoom={2}
       deleteKeyCode={null} edgesReconnectable={false} multiSelectionKeyCode={null}
       onNodesChange={changes=>{if (!changes.some(c=>c.type==='position' && c.position)) return
         setPositions(prev=>{
@@ -146,7 +153,7 @@ function Editor({project,projects,select,onSaved,onCreated}:{
       {activeEdge && edgeTarget && !locked(edgeTarget) && <Panel position="bottom-left"><button className="panel-action" onClick={()=>void perform(async()=>{
         await api(path+'/edges/'+edgeId,'DELETE');setEdgeId('');await refresh()
       })}>删除连线</button></Panel>}
-    </ReactFlow>}
+    </ProjectFlow>}
     {(error || offline) && <div className="notice" role="alert">{error || '连接中断，正在重连'}
       {error && <button onClick={()=>{setError('');void refresh()}}>重试</button>}</div>}
     </div>
