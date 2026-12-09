@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {choiceFor,locked,statuses,titles,type Asset,type Shot} from '../api'
 
+const aspectRatios = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']
+
 interface Props {
   shot:Shot; asset?:Asset; close:()=>void
   action:(suffix:string,method:string,body?:unknown)=>Promise<void>
@@ -9,7 +11,7 @@ export function Inspector({shot,asset,close,action}:Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [prompt,setPrompt] = useState(shot.prompt)
   const [provider,setProvider] = useState(shot.provider || '')
-  const [ratio,setRatio] = useState(String(shot.params_json.aspect_ratio ?? '16:9'))
+  const [ratio,setRatio] = useState(() => aspectRatios.find(value => value === shot.params_json.aspect_ratio) ?? '16:9')
   const [duration,setDuration] = useState(Number(shot.params_json.duration ?? 5))
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -53,7 +55,9 @@ export function Inspector({shot,asset,close,action}:Props) {
           {video?<option value="video_api">Video API</option>:<><option value="codex">Codex</option><option value="image_api">Image API</option></>}
         </select></label>
         {video?<label>时长（秒）<input type="number" min="1" step="1" required value={duration} onChange={e=>setDuration(e.target.valueAsNumber || 0)}/></label>:
-          <label>画幅<input required pattern="[1-9][0-9]*:[1-9][0-9]*" value={ratio} onChange={e=>setRatio(e.target.value)}/></label>}</div>
+          <label>画幅<select style={{appearance:'auto'}} value={ratio} onChange={e=>setRatio(e.target.value)}>
+            {aspectRatios.map(value=><option key={value}>{value}</option>)}
+          </select></label>}</div>
       </fieldset></form>}
     {(error || shot.error_msg) && <p role="alert">{error || shot.error_msg}</p>}
     <footer><button disabled={busy || shot.status==='QUEUED' || shot.status==='RUNNING'} onClick={()=>void run('','DELETE')}>删除节点</button>
