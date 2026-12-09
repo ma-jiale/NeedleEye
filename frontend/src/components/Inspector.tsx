@@ -13,7 +13,6 @@ export function Inspector({shot,asset,close,action}:Props) {
   const [duration,setDuration] = useState(Number(shot.params_json.duration ?? 5))
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
-  const [deleting,setDeleting] = useState(false)
   const source = shot.node_type==='source_image'
   const video = shot.node_type==='gen_video'
   const readonly = locked(shot)
@@ -57,7 +56,7 @@ export function Inspector({shot,asset,close,action}:Props) {
           <label>画幅<input required pattern="[1-9][0-9]*:[1-9][0-9]*" value={ratio} onChange={e=>setRatio(e.target.value)}/></label>}</div>
       </fieldset></form>}
     {(error || shot.error_msg) && <p role="alert">{error || shot.error_msg}</p>}
-    <footer><button disabled={busy || shot.status==='QUEUED' || shot.status==='RUNNING'} onClick={()=>deleting?void run('','DELETE'):setDeleting(true)}>{deleting?'确认删除节点':'删除节点'}</button>
+    <footer><button disabled={busy || shot.status==='QUEUED' || shot.status==='RUNNING'} onClick={()=>void run('','DELETE')}>删除节点</button>
       {!source && (shot.status==='SUCCEEDED'?<button className="primary" disabled={busy} onClick={()=>void run('/fork','POST')}>创建分支</button>:
       !readonly && <div><button form="edit" disabled={busy}>保存</button>
         <button form="edit" value="generate" className="primary" disabled={busy || !prompt.trim()}>
