@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {
   Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
-  useOnViewportChange, type Edge, type ReactFlowProps, type XYPosition,
+  useOnViewportChange, type Edge, type ReactFlowProps,
 } from '@xyflow/react'
 import {api,canConnect,locked,titles,type Choice,type Project,type Shot} from './api'
 import {useCanvas} from './hooks/useCanvas'
 import {useCanvasImageImport} from './hooks/useCanvasImageImport'
+import {useNodeLayout} from './hooks/useNodeLayout'
 import {nodeTypes,type ShotNode} from './components/nodes/ShotCard'
 import {Inspector} from './components/Inspector'
 
@@ -62,14 +63,15 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     } catch(e) {setSaveError(String(e))}
     finally {setSaving(false)}
   }
-  const [positions,setPositions] = useState<Record<string,XYPosition>>({})
+  const {layouts,onNodesChange,savePosition} = useNodeLayout(path,graph?.nodes,refresh)
   const [opened,setOpened] = useState('')
   const [edgeId,setEdgeId] = useState('')
   const assets = useMemo(()=>new Map(graph?.assets.map(a=>[a.id,a])),[graph?.assets])
   const nodes:ShotNode[] = useMemo(()=>graph?.nodes.map(shot=>({
-    id:shot.id,type:shot.node_type,position:positions[shot.id] ?? {x:shot.pos_x,y:shot.pos_y},
+    id:shot.id,type:shot.node_type,measured:layouts[shot.id]?.measured,
+    position:layouts[shot.id]?.position ?? {x:shot.pos_x,y:shot.pos_y},
     data:{shot,asset:assets.get(shot.asset_id || '')},
-  })) ?? [],[graph?.nodes,assets,positions])
+  })) ?? [],[graph?.nodes,assets,layouts])
   const edges:Edge[] = useMemo(()=>graph?.edges.map(e=>({
     id:e.id,source:e.source_node_id,target:e.target_node_id,targetHandle:e.port_type,
     sourceHandle:graph.nodes.find(n=>n.id===e.source_node_id)?.node_type==='gen_video'?'last_frame':'image',
@@ -128,20 +130,8 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     {graph && <ProjectFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes}
       fitViewOptions={{maxZoom:1,padding:0.2}} minZoom={0.15} maxZoom={2}
       deleteKeyCode={null} edgesReconnectable={false} multiSelectionKeyCode={null}
-      onNodesChange={changes=>{if (!changes.some(c=>c.type==='position' && c.position)) return
-        setPositions(prev=>{
-        const next = {...prev}
-        for (const c of changes) if(c.type==='position' && c.position) next[c.id]=c.position
-        return next
-      })}}
-      onNodeDragStop={(_e,n)=>void perform(async()=>{
-        try {
-          await api(path+'/nodes/'+n.id,'PATCH',{pos_x:n.position.x,pos_y:n.position.y})
-          await refresh()
-        } finally {
-          setPositions(prev=>{const next={...prev};delete next[n.id];return next})
-        }
-      })}
+      onNodesChange={onNodesChange}
+      onNodeDragStop={(_e,n)=>void perform(()=>savePosition(n.id,n.position))}
       onNodeClick={(_e,n)=>{setEdgeId('');setOpened(n.id)}}
       onEdgeClick={(_e,e)=>setEdgeId(e.id)} onPaneClick={()=>setEdgeId('')}
       isValidConnection={c=>canConnect(graph,{source:c.source,target:c.target,sourceHandle:c.sourceHandle??null,targetHandle:c.targetHandle??null})}
