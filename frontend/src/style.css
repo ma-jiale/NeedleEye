@@ -20,7 +20,7 @@ select {appearance:none}
 .project-label select {max-width:min(46vw,220px);min-width:100px;font-weight:550;text-overflow:ellipsis}
 .primary {background:#185653;color:white;padding:7px 16px;font-weight:550}
 .primary:hover {background:#124441}
-.surface {position:relative;flex:1;min-height:0;background:#f7f9fa}
+.surface {position:relative;flex:1;min-height:0;background:#000}
 .menu {position:fixed;inset:50px 20px auto auto;margin:0;background:#fff;border:1px solid #dce3e2;border-radius:8px;padding:5px;min-width:130px;box-shadow:0 5px 18px #263b3914}
 .menu button {display:block;width:100%;text-align:left}
 .zoom,.panel-action {background:white;border:1px solid #dce2e1;border-radius:7px;box-shadow:0 2px 7px #263b390a}
