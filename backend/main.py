@@ -11,9 +11,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
+from .ref2va import validate_settings
 from .database import initialize, transaction
 from .generation import execute_generation, queue_generation
 from .providers.codex_cli import CodexProvider
+from .providers.minimax import MiniMaxRef2VAProvider
 from .providers.external_api import ExternalAPIProvider
 from .graph import editable_inputs, insert_edge, lookup, new_id, row_data, validate_provider
 from .media import save_image
@@ -32,7 +34,8 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
     load_dotenv(ROOT / ".env")
     if providers is None:
         external = ExternalAPIProvider()
-        providers = {"codex": CodexProvider(), "image_api": external, "video_api": external}
+        providers = {"codex": CodexProvider(), "image_api": external, "video_api": external,
+                     "minimax_ref2va": MiniMaxRef2VAProvider()}
     database = workspace / "canvas.sqlite3"
     clients = defaultdict(set)
 
@@ -124,12 +127,17 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
     @app.post(NODES, status_code=201)
     def create_node(pid: str, body: Node) -> NodeRecord:
         defaults = {"gen_image": "codex", "gen_video": "video_api"}
-        provider = body.provider or defaults.get(body.node_type)
-        validate_provider(body.node_type, provider)
         if body.node_type == "gen_video":
-            mode = body.params_json.setdefault("video_mode", "frames")
-            if mode not in ("text", "frames"):
+            default_mode = "ref2va" if body.provider == "minimax_ref2va" else "frames"
+            mode = body.params_json.setdefault("video_mode", default_mode)
+            if mode not in ("text", "frames", "ref2va"):
                 raise HTTPException(422, "Invalid video generation mode")
+            if mode == "ref2va":
+                defaults["gen_video"] = "minimax_ref2va"
+        provider = body.provider or defaults.get(body.node_type)
+        validate_provider(body.node_type, provider, body.params_json)
+        if provider == "minimax_ref2va":
+            body.params_json = validate_settings(body.params_json)
         with transaction(database, write=True) as db:
             lookup(db, "projects", pid)
             nid = new_id()
@@ -160,12 +168,14 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
             if any(v is None for k, v in changes.items() if k != "provider"):
                 raise HTTPException(422, "Null field value")
             if "provider" in changes:
-                validate_provider(node["node_type"], changes["provider"])
+                validate_provider(node["node_type"], changes["provider"], node["params_json"])
             if "params_json" in changes:
                 if node["node_type"] == "gen_video":
                     mode = node["params_json"].get("video_mode", "frames")
                     if changes["params_json"].setdefault("video_mode", mode) != mode:
                         raise HTTPException(422, "Video generation mode is fixed at creation")
+                if node["provider"] == "minimax_ref2va":
+                    changes["params_json"] = validate_settings(changes["params_json"])
                 changes["params_json"] = json.dumps(changes["params_json"])
             fields = ", ".join(f"{key}=?" for key in changes)
             db.execute(f"UPDATE nodes SET {fields} WHERE id=?", (*changes.values(), nid))
@@ -216,7 +226,7 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
                        provider,prompt,params_json)
                        SELECT ?,project_id,node_type,pos_x+40,pos_y+320,provider,prompt,
                        params_json FROM nodes WHERE id=?""", (clone, nid))
-            for e in db.execute("SELECT * FROM edges WHERE target_node_id=?", (nid,)).fetchall():
+            for e in db.execute("SELECT * FROM edges WHERE target_node_id=? ORDER BY rowid", (nid,)).fetchall():
                 db.execute("INSERT INTO edges VALUES(?,?,?,?,?)",
                            (new_id(), pid, e["source_node_id"], clone, e["port_type"]))
             node = lookup(db, "nodes", clone, pid)

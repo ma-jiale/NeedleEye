@@ -45,7 +45,7 @@ All graph edges transmit **static image paths** (`image` or `last_frame`). A `ge
 ### Tables
 
 1. `projects`: `id (TEXT PK)`, `name (TEXT)`, `created_at (DATETIME)`
-2. `nodes`: `id (TEXT PK)`, `project_id (TEXT FK)`, `node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`, `pos_x (REAL)`, `pos_y (REAL)`, `provider (TEXT: 'codex' | 'image_api' | 'video_api')`, `prompt (TEXT)`, `params_json (TEXT)`, `status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`, `error_msg (TEXT)`, `asset_id (TEXT FK NULLABLE)`, `created_at (DATETIME)`
+2. `nodes`: `id (TEXT PK)`, `project_id (TEXT FK)`, `node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`, `pos_x (REAL)`, `pos_y (REAL)`, `provider (TEXT: 'codex' | 'image_api' | 'video_api' | 'minimax_ref2va')`, `prompt (TEXT)`, `params_json (TEXT)`, `status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`, `error_msg (TEXT)`, `asset_id (TEXT FK NULLABLE)`, `created_at (DATETIME)`
 3. `edges`: `id (TEXT PK)`, `project_id (TEXT FK)`, `source_node_id (TEXT FK)`, `target_node_id (TEXT FK)`, `port_type (TEXT: 'ref_image' | 'start_frame' | 'end_frame')`
 4. `assets`: `id (TEXT PK)`, `project_id (TEXT FK)`, `media_type (TEXT: 'image' | 'video')`, `file_path (TEXT)`, `thumb_path (TEXT)`, `last_frame_path (TEXT NULLABLE)`, `width (INT)`, `height (INT)`
 
@@ -55,7 +55,7 @@ All graph edges transmit **static image paths** (`image` or `last_frame`). A `ge
 
 1. **`source_image`:** Local image upload or drag-and-drop. Input ports: None. Output port: `image`.
 2. **`gen_image`:** Inputs: `ref_image` (0 to N incoming edges from any completed node's image or video last frame), `prompt`, `aspect_ratio`, `provider` (`codex` or external image API). Output port: `image`.
-3. **`gen_video`:** Inputs: `start_frame` (0 or 1 static image edge), `end_frame` (0 or 1 static image edge), `prompt`, `duration`, `provider` (external video API). Output ports: `video` (preview only) and `last_frame` (connectable to downstream `ref_image`, `start_frame`, or `end_frame` ports).
+3. **`gen_video`:** The video mode is fixed at creation. Frame-guided Seedance nodes accept at most one `start_frame` and one `end_frame`. Text-only Seedance nodes take a prompt without image inputs. MiniMax Ref2VA nodes use `provider=minimax_ref2va` and require one to nine static `ref_image` connections at generation time. Their connection order defines `<Picture 1>`, `<Picture 2>`, and subsequent references, and is preserved when forking. All video modes produce a video preview and a connectable `last_frame`.
 
 * Enforce Directed Acyclic Graph (DAG) acyclicity (reject connections that create cycles) and port cardinality limits (`start_frame` and `end_frame` each accept at most 1 incoming edge).
 
@@ -74,6 +74,8 @@ All graph edges transmit **static image paths** (`image` or `last_frame`). A `ge
 
 * Implement `ExternalAPIProvider` using a clean adapter pattern (e.g., an OpenAI/Flux-compatible image endpoint + an async polling video generation endpoint), configured via `.env` (`IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `VIDEO_API_KEY`, `VIDEO_API_BASE_URL`).
 * Include a pluggable `AssetUploader` hook (e.g., S3/OSS or a temporary file relay) to automatically convert local reference image paths into public HTTPS URLs when required by cloud model APIs.
+
+* The MiniMax adapter sends the reference images to MotionAPI over HTTPS, polls the remote job, and downloads the completed video into the local project. Gateway credentials are read from the backend environment.
 
 ### E. Canvas Performance Guardrail
 

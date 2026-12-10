@@ -56,3 +56,14 @@ select {appearance:none}
 .notice,.loading {position:absolute;left:50%;top:16px;transform:translateX(-50%);background:white;padding:8px 12px;border-radius:6px;border:1px solid #d9dfde}
 .notice {z-index:4}.notice button {text-decoration:underline}
 @media(max-width:500px){.bar{padding:0 12px}.project-label{gap:8px}.zoom{margin:9px!important}.menu{right:12px}}
+
+.ref2va-settings {display:grid;gap:10px;margin-top:12px}
+.ref2va-settings p {margin:0;font-size:12px;color:#53645e}
+.ref2va-settings .fields {margin:0}
+.ref2va-settings input,.ref2va-settings select {min-width:0;width:100%}
+.ref2va-settings details {border-block:1px solid #d2ddda;padding:8px 0}
+.ref2va-settings summary {cursor:pointer}
+.ref2va-settings details[open]>label,.ref2va-settings details .fields {margin-top:10px}
+.reference-strip {display:flex;gap:8px;overflow-x:auto;padding:0;list-style:none}
+.reference-strip li {flex:none;font-size:11px}
+.reference-strip img {width:56px;height:40px;object-fit:contain;background:#eef2f0}

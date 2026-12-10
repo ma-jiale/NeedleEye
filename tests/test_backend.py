@@ -163,3 +163,23 @@ def test_video_final_frame(tmp_path, monkeypatch):
             assert image.format == fmt
             red, _, blue = image.convert("RGB").getpixel((32, 16))
             assert blue > 220 and red < 30
+
+
+def test_minimax_ports_and_limits(canvas):
+    client, project = canvas
+    params = {"video_mode": "ref2va", "duration": 4}
+    url = project + "/nodes"
+    target = client.post(url, json={"node_type": "gen_video", "provider": "minimax_ref2va",
+                                   "params_json": params, "prompt": "A wave"}).json()["id"]
+    assert client.post(f"{url}/{target}/generate", json={}).status_code == 422
+    assert client.patch(f"{url}/{target}", json={"provider": "video_api"}).status_code == 422
+    for index in range(10):
+        src = node(client, project, "source_image")
+        upload(client, url + "/" + src).raise_for_status()
+        edge = {"source_node_id": src, "target_node_id": target}
+        if index == 0:
+            assert client.post(project + "/edges", json={**edge, "port_type": "start_frame"}).status_code == 422
+        r = client.post(project + "/edges", json={**edge, "port_type": "ref_image"})
+        assert r.status_code == (201 if index < 9 else 422)
+    for invalid in ({"duration": 16}, {"steps": 0}, {"short_edge": 0}, {"seed": "9223372036854775808"}, {"quality": "standard"}, {"flow_shift": 0}):
+        assert client.post(f"{url}/{target}/generate", json={"params_json": {**params, **invalid}}).status_code == 422

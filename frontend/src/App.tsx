@@ -89,9 +89,11 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     while (nodes.some(n=>Math.abs(n.position.x-position.x)<235 && Math.abs(n.position.y-position.y)<150)) {
       position.x+=250
     }
-    const video = kind==='gen_video' || kind==='text_video'
+    const ref2va = kind==='ref2va'
+    const video = ref2va || kind==='gen_video' || kind==='text_video'
     await api(path+'/nodes','POST',{node_type:video?'gen_video':kind,
-      params_json:video?{video_mode:kind==='text_video'?'text':'frames'}:{},
+      provider:ref2va?'minimax_ref2va':undefined,
+      params_json:ref2va?{video_mode:'ref2va',duration:4,steps:8,short_edge:480}:video?{video_mode:kind==='text_video'?'text':'frames'}:{},
       pos_x:position.x,pos_y:position.y})
     await refresh()
     void flow.setCenter(position.x+104,position.y+70,{zoom:flow.getZoom(),duration:180})
@@ -150,7 +152,11 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     {(error || offline) && <div className="notice" role="alert">{error || '连接中断，正在重连'}
       {error && <button onClick={()=>{setError('');void refresh()}}>重试</button>}</div>}
     </div>
-    {selected && <Inspector key={selected.id} shot={selected} asset={assets.get(selected.asset_id ?? '')}
+    {selected && graph && <Inspector key={selected.id} shot={selected} asset={assets.get(selected.asset_id ?? '')}
+      references={graph.edges.filter(e=>e.target_node_id===selected.id && e.port_type==='ref_image').flatMap(e=>{
+        const asset = assets.get(graph.nodes.find(n=>n.id===e.source_node_id)?.asset_id ?? '')
+        return asset ? [asset] : []
+      })}
       close={()=>setOpened('')} action={async(suffix,method,body)=>{
         const result=await api<Shot|undefined>(path+'/nodes/'+selected.id+suffix,method,body)
         await refresh()

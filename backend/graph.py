@@ -30,9 +30,9 @@ def lookup(db, table, key, project_id=None):
     return row_data(row)
 
 
-def validate_provider(kind, provider):
+def validate_provider(kind, provider, params):
     allowed = {"source_image": (None,), "gen_image": ("codex", "image_api"),
-               "gen_video": ("video_api",)}
+               "gen_video": ("minimax_ref2va",) if params.get("video_mode") == "ref2va" else ("video_api",)}
     if provider not in allowed[kind]:
         raise HTTPException(422, "Invalid provider for this node type")
 
@@ -50,6 +50,11 @@ def insert_edge(db, project_id, edge: Edge, edge_id):
         raise HTTPException(422, "Text-to-video nodes do not accept image inputs")
     ports = {"source_image": (), "gen_image": ("ref_image",),
              "gen_video": ("start_frame", "end_frame")}
+    if target["provider"] == "minimax_ref2va":
+        ports["gen_video"] = ("ref_image",)
+        count = db.execute("SELECT count(*) FROM edges WHERE target_node_id=?", (target["id"],)).fetchone()[0]
+        if count >= 9:
+            raise HTTPException(422, "MiniMax 最多支持 9 张参考图。")
     if edge.port_type not in ports[target["node_type"]]:
         raise HTTPException(422, "Invalid target port")
     if source["status"] != "SUCCEEDED" or not source["asset_id"]:

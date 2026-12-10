@@ -1,9 +1,10 @@
 import type { Connection } from '@xyflow/react'
 
-export const titles = {source_image:'素材图片', gen_image:'生成图片', text_video:'文生视频', gen_video:'首尾帧生视频'} as const
+export const titles = {source_image:'素材图片', gen_image:'生成图片', text_video:'文生视频', gen_video:'首尾帧生视频', ref2va:'参考图生视频 · MiniMax'} as const
 export type Choice = keyof typeof titles
-type Kind = Exclude<Choice, 'text_video'>
+type Kind = Exclude<Choice, 'text_video' | 'ref2va'>
 export function choiceFor(shot:Shot):Choice {
+  if (shot.provider==='minimax_ref2va') return 'ref2va'
   return shot.node_type==='gen_video' && shot.params_json.video_mode==='text' ? 'text_video' : shot.node_type
 }
 export type Port = 'ref_image' | 'start_frame' | 'end_frame'
@@ -42,7 +43,9 @@ export function canConnect(graph:Graph, c:Connection) {
   if (asset.media_type==='video' && !asset.last_frame_path) return false
   const port = c.targetHandle
   if (choiceFor(to)==='text_video') return false
-  if (to.node_type==='source_image' || (to.node_type==='gen_image' ? port!=='ref_image' : port!=='start_frame' && port!=='end_frame')) return false
+  const reference = to.node_type==='gen_image' || choiceFor(to)==='ref2va'
+  if (choiceFor(to)==='ref2va' && graph.edges.filter(e=>e.target_node_id===to.id).length>=9) return false
+  if (to.node_type==='source_image' || (reference ? port!=='ref_image' : port!=='start_frame' && port!=='end_frame')) return false
   const neighbors = new Map<string,string[]>()
   for (const e of graph.edges) {
     if (e.target_node_id===to.id && e.port_type===port && (port!=='ref_image' || e.source_node_id===from.id)) return false

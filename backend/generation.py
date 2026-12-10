@@ -7,6 +7,7 @@ from PIL import Image
 
 from .database import transaction
 from .graph import editable_inputs, lookup, new_id
+from .ref2va import validate_settings
 from .media import make_thumbnail, video_preview
 from .providers.base import BaseGenerator, Generation, ProviderError
 
@@ -33,7 +34,11 @@ def queue_generation(db, workspace: Path, pid, nid):
         refs.append((row["port_type"], path))
     params = node["params_json"]
     video = node["node_type"] == "gen_video"
-    if video:
+    if node["provider"] == "minimax_ref2va":
+        if not 1 <= len(refs) <= 9:
+            raise HTTPException(422, "MiniMax 需要 1 到 9 张参考图。")
+        params = validate_settings(params)
+    elif video:
         if params.get("video_mode", "frames") == "frames" and not refs:
             raise HTTPException(422, "请连接首帧或尾帧图片。")
         duration = params.get("duration", 5)

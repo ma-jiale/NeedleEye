@@ -23,7 +23,7 @@ def video_preview(video: Path, last_frame: Path, thumbnail: Path):
     """Decode in presentation order, replacing one PNG until the final frame."""
     subprocess.run([
         os.environ.get("FFMPEG_BINARY", "ffmpeg"), "-nostdin", "-v", "error",
-        "-y", "-i", str(video), "-map", "0:v:0", "-fps_mode", "passthrough",
+        "-y", "-i", str(video), "-map", "0:v:0", "-vsync", "0",
         "-f", "image2", "-update", "1", str(last_frame),
     ], check=True, timeout=300, capture_output=True)
     with Image.open(last_frame) as image:

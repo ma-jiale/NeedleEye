@@ -8,7 +8,7 @@ export const ShotCard = memo(function ShotCard({data}:NodeProps<ShotNode>) {
   const video = shot.node_type==='gen_video'
   const choice = choiceFor(shot)
   const inputs = choice==='gen_video' ? [['start_frame','首帧'],['end_frame','尾帧']] :
-    shot.node_type==='gen_image' ? [['ref_image','参考图']] : []
+    (shot.node_type==='gen_image' || choice==='ref2va') ? [['ref_image','参考图']] : []
   return <article className="shot">
     <header><strong>{titles[choice]}</strong><small>{statuses[shot.status]}</small></header>
     {asset && <img className="thumb" src={asset.thumb_path} alt="素材缩略图" draggable={false}/>}
