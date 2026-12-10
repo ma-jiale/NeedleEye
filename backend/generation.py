@@ -9,6 +9,7 @@ from .database import transaction
 from .graph import editable_inputs, lookup, new_id
 from .media import make_thumbnail, video_preview
 from .providers.base import BaseGenerator, Generation, ProviderError
+from .ref2va import validate_settings
 
 
 def queue_generation(db, workspace: Path, pid, nid):
@@ -33,9 +34,13 @@ def queue_generation(db, workspace: Path, pid, nid):
         refs.append((row["port_type"], path))
     params = node["params_json"]
     video = node["node_type"] == "gen_video"
-    if video:
-        if params.get("video_mode", "frames") == "frames" and not refs:
-            raise HTTPException(422, "请连接首帧或尾帧图片。")
+    if node["provider"] == "minimax_ref2va":
+        if not 1 <= len(refs) <= 9:
+            raise HTTPException(422, "MiniMax 需要 1 到 9 张参考图。")
+        params = validate_settings(params)
+    elif video:
+        if len(refs) != 1 or refs[0][0] != "start_frame":
+            raise HTTPException(422, "请连接一张图片作为首帧。")
         duration = params.get("duration", 5)
         if type(duration) is not int or duration < 1:
             raise HTTPException(422, "视频时长须为正整数。")

@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 Kind = Literal["source_image", "gen_image", "gen_video"]
-Provider = Literal["codex", "image_api", "video_api"]
+Provider = Literal["codex", "image_api", "video_api", "minimax_ref2va"]
 Port = Literal["ref_image", "start_frame", "end_frame"]
 
 

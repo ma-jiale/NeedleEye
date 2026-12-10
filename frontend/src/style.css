@@ -50,7 +50,6 @@ select {appearance:none}
 .shot:hover .react-flow__handle,.react-flow__node:focus-visible .react-flow__handle {opacity:1}
 .shot .react-flow__handle:not(.connectable) {color:#8a8c8e;cursor:default}
 .shot .react-flow__handle.connectable:hover::after {background:#44484c;border-color:white}
-.frame-choice {display:flex;padding:3px;border-radius:7px;background:white;box-shadow:0 2px 8px #0004}
 .dialog-head,.inspector footer,.fields {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .inspector small {font-size:11px;color:#62726f}
 .react-flow__edge-path {stroke:#72918c;stroke-width:2}
@@ -70,3 +69,14 @@ select {appearance:none}
 .notice,.loading {position:absolute;left:50%;top:16px;transform:translateX(-50%);background:white;padding:8px 12px;border-radius:6px;border:1px solid #d9dfde}
 .notice {z-index:4}.notice button {text-decoration:underline}
 @media(max-width:500px){.bar{padding:0 12px}.project-label{gap:8px}.zoom{margin:9px!important}.menu{right:12px}}
+
+.ref2va-settings {display:grid;gap:10px;margin-top:12px}
+.ref2va-settings p {margin:0;font-size:12px;color:#53645e}
+.ref2va-settings .fields {margin:0}
+.ref2va-settings input,.ref2va-settings select {min-width:0;width:100%}
+.ref2va-settings details {border-block:1px solid #d2ddda;padding:8px 0}
+.ref2va-settings summary {cursor:pointer}
+.ref2va-settings details[open]>label,.ref2va-settings details .fields {margin-top:10px}
+.reference-strip {display:flex;gap:8px;overflow-x:auto;padding:0;list-style:none}
+.reference-strip li {flex:none;font-size:11px}
+.reference-strip img {width:56px;height:40px;object-fit:contain;background:#eef2f0}

@@ -4,7 +4,7 @@ import type {Shot} from '../../api'
 const labels = {
   source_image: {title:'素材图片', path:'M2 3h12v10H2z M3 11l3-4 3 3 2-2 3 3 M10.5 5.5h.1'},
   gen_image: {title:'生成图像', path:'m6 3 1.4 3.6L11 8l-3.6 1.4L6 13 4.6 9.4 1 8l3.6-1.4z M12.5 1v4 M10.5 3h4'},
-  gen_video: {title:'生成视频', path:'M1.5 4h8.5v8H1.5z M10 7l4-2v6l-4-2'},
+  gen_video: {title:'图生视频', path:'M1.5 4h8.5v8H1.5z M10 7l4-2v6l-4-2'},
 }
 
 export function NodeLabel({shot,rename}:{shot:Shot;rename:(id:string,name:string)=>Promise<void>}) {

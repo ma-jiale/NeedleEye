@@ -99,10 +99,10 @@ def test_pipeline(tmp_path, monkeypatch):
         assert calls[0][0] == calls[1][0] and calls[0][1] != calls[1][1]
         motion = node("gen_video")
         connect(fork, motion, "start_frame")
-        connect(image, motion, "end_frame")
         asset_id = generate(motion)
         payload = submitted[0]["content"]
-        assert [item["role"] for item in payload[1:]] == ["first_frame","last_frame"]
+        assert [item["role"] for item in payload[1:]] == ["first_frame"]
+        assert payload[1]["image_url"]["url"].endswith(base64.b64encode(calls[1][1].read_bytes()).decode())
         assert all(item["image_url"]["url"].startswith("data:image/png;base64,") for item in payload[1:])
         asset = next(a for a in client.get(root).json()["assets"] if a["id"] == asset_id)
         assert client.get(asset["file_path"]).content == sample.read_bytes()
@@ -111,8 +111,7 @@ def test_pipeline(tmp_path, monkeypatch):
         connect(motion, downstream, "ref_image")
         generate(downstream)
         assert Path(calls[-1][0]).name == Path(asset["last_frame_path"]).name
-        generate(node("gen_video",params_json={"video_mode":"text"}))
-        assert [item["type"] for item in submitted[-1]["content"]] == ["text"]
+        assert len(submitted) == 1
 
 
 def test_external_images(tmp_path, monkeypatch):
@@ -164,3 +163,41 @@ def test_busy_failure_and_retry(tmp_path):
         client.post(url+"/generate",json={}).raise_for_status()
         assert client.get(url).json()["status"] == "SUCCEEDED"
         assert client.post(url+"/generate",json={}).status_code == 409
+
+
+def test_minimax_upload_poll_download(tmp_path, monkeypatch):
+    from backend.providers.minimax import MiniMaxRef2VAProvider
+
+    monkeypatch.setenv("MOTIONAPI_BASE_URL", "https://gateway.test/motionAPI/")
+    first, second = tmp_path / "first.png", tmp_path / "second.png"
+    first.write_bytes(b"first image")
+    second.write_bytes(b"second image")
+    output = tmp_path / "clip.mp4"
+    requests = []
+
+    def respond(request):
+        assert "authorization" not in request.headers
+        requests.append((request.method, request.url.path))
+        if request.method == "POST":
+            payload = json.loads(request.content)
+            assert payload["task"] == "ref2va" and payload["num_inference_steps"] == 13
+            assert payload["target"] == {"short_edge": 512, "aspect_ratio": "3:4", "duration_seconds": 5.75}
+            assert payload["seed"] == 2**63 - 1 and payload["reference_resize_mode"] == "diffusers"
+            assert payload["flow_shift"] == 9 and payload["audio_flow_shift"] == 2.1
+            assert payload["quality"] == "exact" and payload["imgvid_cond_noise_aug_for_inference"] == 0
+            conditions = payload["conditions"]
+            assert all(item["uri"].startswith("data:image/png;base64,") for item in conditions)
+            assert [base64.b64decode(item["uri"].split(",")[1]) for item in conditions] == [first.read_bytes(), second.read_bytes()]
+            return httpx.Response(200, json={"id": "abc"})
+        if request.url.path.endswith("/content"):
+            return httpx.Response(200, content=b"sample video")
+        return httpx.Response(200, json={"status": "completed"})
+
+    provider = MiniMaxRef2VAProvider(transport=httpx.MockTransport(respond))
+    params = {"short_edge": 512, "aspect_ratio": "3:4", "duration": 5.75, "steps": 13,
+              "seed": str(2**63-1), "reference_resize_mode": "diffusers", "quality": "exact",
+              "flow_shift": 9, "audio_flow_shift": 2.1, "imgvid_cond_noise_aug_for_inference": 0}
+    provider.generate(Generation("<Picture 1> and <Picture 2>", params, [("ref_image", first), ("ref_image", second)], output))
+    assert requests == [("POST", "/motionAPI/v1/videos"), ("GET", "/motionAPI/v1/videos/abc"),
+                        ("GET", "/motionAPI/v1/videos/abc/content")]
+    assert output.read_bytes() == b"sample video"

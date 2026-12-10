@@ -1,17 +1,13 @@
 import type { Connection } from '@xyflow/react'
 
-export const titles = {source_image:'素材图片', gen_image:'生成图片', text_video:'文生视频', gen_video:'首尾帧生视频'} as const
+export const titles = {source_image:'素材图片', gen_image:'生成图片', gen_video:'图生视频'} as const
 export type Choice = keyof typeof titles
-type Kind = Exclude<Choice, 'text_video'>
-export function choiceFor(shot:Shot):Choice {
-  return shot.node_type==='gen_video' && shot.params_json.video_mode==='text' ? 'text_video' : shot.node_type
-}
-export type Port = 'ref_image' | 'start_frame' | 'end_frame'
+export type Port = 'ref_image' | 'start_frame'
 export const statuses = {DRAFT:'草稿', QUEUED:'排队中', RUNNING:'生成中', SUCCEEDED:'已完成', FAILED:'失败'}
 export interface Project { id:string; name:string }
 export interface Shot {
   display_name:string;
-  id:string; node_type:Kind; status:keyof typeof statuses; asset_id:string|null;
+  id:string; node_type:Choice; status:keyof typeof statuses; asset_id:string|null;
   pos_x:number; pos_y:number; provider:string|null; prompt:string;
   params_json:Record<string, unknown>; error_msg:string|null
 }
@@ -34,11 +30,11 @@ export async function api<T>(url:string, method='GET', data?:unknown):Promise<T>
   return response.status === 204 ? undefined as T : response.json()
 }
 export const locked = (s:Shot) => ['SUCCEEDED','RUNNING','QUEUED'].includes(s.status)
-export function availablePorts(graph:Graph, connection:Connection):Port[] {
-  if (connection.targetHandle!=='input') return []
-  const candidates:Port[] = graph.nodes.find(n=>n.id===connection.target)?.node_type==='gen_video'
-    ? ['start_frame','end_frame'] : ['ref_image']
-  return candidates.filter(targetHandle=>canConnect(graph,{...connection,targetHandle}))
+export function connectionPort(graph:Graph, connection:Connection):Port|null {
+  if (connection.targetHandle!=='input') return null
+  const target = graph.nodes.find(n=>n.id===connection.target)
+  const port = target?.node_type==='gen_video' && target.provider!=='minimax_ref2va' ? 'start_frame' : 'ref_image'
+  return canConnect(graph,{...connection,targetHandle:port}) ? port : null
 }
 export function canConnect(graph:Graph, c:Connection) {
   const from = graph.nodes.find(n=>n.id===c.source)
@@ -48,8 +44,9 @@ export function canConnect(graph:Graph, c:Connection) {
   if (c.sourceHandle!==(asset.media_type==='video'?'last_frame':'image')) return false
   if (asset.media_type==='video' && !asset.last_frame_path) return false
   const port = c.targetHandle
-  if (choiceFor(to)==='text_video') return false
-  if (to.node_type==='source_image' || (to.node_type==='gen_image' ? port!=='ref_image' : port!=='start_frame' && port!=='end_frame')) return false
+  const mini = to.provider==='minimax_ref2va'
+  if (mini && graph.edges.filter(e=>e.target_node_id===to.id).length>=9) return false
+  if (to.node_type==='source_image' || (to.node_type==='gen_image' || mini ? port!=='ref_image' : port!=='start_frame')) return false
   const neighbors = new Map<string,string[]>()
   for (const e of graph.edges) {
     if (e.target_node_id===to.id && e.port_type===port && (port!=='ref_image' || e.source_node_id===from.id)) return false

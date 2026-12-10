@@ -26,6 +26,7 @@ from .graph import (
     lookup,
     new_id,
     row_data,
+    switch_video_inputs,
     validate_provider,
 )
 from .media import save_image
@@ -41,6 +42,8 @@ from .models import (
 )
 from .providers.codex_cli import CodexProvider
 from .providers.external_api import ExternalAPIProvider
+from .providers.minimax import MiniMaxRef2VAProvider
+from .ref2va import validate_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = "/api/projects"
@@ -55,7 +58,8 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
     load_dotenv(ROOT / ".env")
     if providers is None:
         external = ExternalAPIProvider()
-        providers = {"codex": CodexProvider(), "image_api": external, "video_api": external}
+        providers = {"codex": CodexProvider(), "image_api": external, "video_api": external,
+                     "minimax_ref2va": MiniMaxRef2VAProvider()}
     database = workspace / "canvas.sqlite3"
     clients = defaultdict(set)
 
@@ -149,10 +153,10 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
         defaults = {"gen_image": "codex", "gen_video": "video_api"}
         provider = body.provider or defaults.get(body.node_type)
         validate_provider(body.node_type, provider)
-        if body.node_type == "gen_video":
-            mode = body.params_json.setdefault("video_mode", "frames")
-            if mode not in ("text", "frames"):
-                raise HTTPException(422, "Invalid video generation mode")
+        if provider == "minimax_ref2va":
+            body.params_json = validate_settings(body.params_json)
+        elif body.node_type == "gen_video" and "video_mode" in body.params_json:
+            raise HTTPException(422, "Only image-to-video generation is supported")
         with transaction(database, write=True) as db:
             lookup(db, "projects", pid)
             nid = new_id()
@@ -186,11 +190,15 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
                 changes["display_name"] = changes["display_name"].strip()
             if "provider" in changes:
                 validate_provider(node["node_type"], changes["provider"])
+            provider = changes.get("provider", node["provider"])
+            if node["node_type"] == "gen_video" and provider != node["provider"]:
+                switch_video_inputs(db, nid, provider)
+                changes.setdefault("params_json", {})
             if "params_json" in changes:
-                if node["node_type"] == "gen_video":
-                    mode = node["params_json"].get("video_mode", "frames")
-                    if changes["params_json"].setdefault("video_mode", mode) != mode:
-                        raise HTTPException(422, "Video generation mode is fixed at creation")
+                if provider == "minimax_ref2va":
+                    changes["params_json"] = validate_settings(changes["params_json"])
+                elif node["node_type"] == "gen_video" and "video_mode" in changes["params_json"]:
+                    raise HTTPException(422, "Only image-to-video generation is supported")
                 changes["params_json"] = json.dumps(changes["params_json"])
             fields = ", ".join(f"{key}=?" for key in changes)
             db.execute(f"UPDATE nodes SET {fields} WHERE id=?", (*changes.values(), nid))
@@ -241,7 +249,7 @@ def create_app(workspace: Path = ROOT / "workspace", *, providers=None):
                        provider,prompt,params_json,display_name)
                        SELECT ?,project_id,node_type,pos_x+40,pos_y+320,provider,prompt,
                        params_json,display_name FROM nodes WHERE id=?""", (clone, nid))
-            for e in db.execute("SELECT * FROM edges WHERE target_node_id=?", (nid,)).fetchall():
+            for e in db.execute("SELECT * FROM edges WHERE target_node_id=? ORDER BY rowid", (nid,)).fetchall():
                 db.execute("INSERT INTO edges VALUES(?,?,?,?,?)",
                            (new_id(), pid, e["source_node_id"], clone, e["port_type"]))
             node = lookup(db, "nodes", clone, pid)

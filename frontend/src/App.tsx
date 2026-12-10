@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {
-  Background, ReactFlow, ReactFlowProvider, Panel, NodeToolbar, Position, useReactFlow,
+  Background, ReactFlow, ReactFlowProvider, Panel, useReactFlow,
   useOnViewportChange, type Connection, type Edge, type ReactFlowProps,
 } from '@xyflow/react'
-import {api,availablePorts,locked,titles,type Choice,type Port,type Project,type Shot} from './api'
+import {api,connectionPort,locked,titles,type Choice,type Port,type Project,type Shot} from './api'
 import {useCanvas} from './hooks/useCanvas'
 import {useCanvasImageImport} from './hooks/useCanvasImageImport'
 import {useNodeLayout} from './hooks/useNodeLayout'
@@ -66,7 +66,6 @@ function Editor({project,projects,select,onSaved,onCreated}:{
   const {layouts,onNodesChange,savePosition} = useNodeLayout(path,graph?.nodes,refresh)
   const [opened,setOpened] = useState('')
   const [edgeId,setEdgeId] = useState('')
-  const [frameChoice,setFrameChoice] = useState<Connection|null>(null)
   const assets = useMemo(()=>new Map(graph?.assets.map(a=>[a.id,a])),[graph?.assets])
   const perform = useCallback(async (fn:()=>Promise<void>) => {
     setError('')
@@ -95,7 +94,6 @@ function Editor({project,projects,select,onSaved,onCreated}:{
 
   const imageImport = useCanvasImageImport(path, !!graph, refresh, perform)
   function connect(connection:Connection, port:Port) {
-    setFrameChoice(null)
     void perform(async()=>{
       await api(path+'/edges','POST',{source_node_id:connection.source,target_node_id:connection.target,port_type:port})
       await refresh()
@@ -110,9 +108,7 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     while (nodes.some(n=>Math.abs(n.position.x-position.x)<235 && Math.abs(n.position.y-position.y)<150)) {
       position.x+=250
     }
-    const video = kind==='gen_video' || kind==='text_video'
-    await api(path+'/nodes','POST',{node_type:video?'gen_video':kind,
-      params_json:video?{video_mode:kind==='text_video'?'text':'frames'}:{},
+    await api(path+'/nodes','POST',{node_type:kind,
       pos_x:position.x,pos_y:position.y})
     await refresh()
     void flow.setCenter(position.x+104,position.y+70,{zoom:flow.getZoom(),duration:180})
@@ -144,20 +140,14 @@ function Editor({project,projects,select,onSaved,onCreated}:{
       deleteKeyCode={null} edgesReconnectable={false} multiSelectionKeyCode={null}
       onNodesChange={onNodesChange}
       onNodeDragStop={(_e,n)=>void perform(()=>savePosition(n.id,n.position))}
-      onNodeClick={()=>{setEdgeId('');setFrameChoice(null)}}
+      onNodeClick={()=>setEdgeId('')}
       onNodeDoubleClick={(_e,n)=>setOpened(n.id)}
-      onEdgeClick={(_e,e)=>{setEdgeId(e.id);setFrameChoice(null)}} onPaneClick={()=>{setEdgeId('');setFrameChoice(null)}}
-      isValidConnection={c=>availablePorts(graph,{...c,sourceHandle:c.sourceHandle??null,targetHandle:c.targetHandle??null}).length>0}
-      onConnectStart={()=>setFrameChoice(null)}
+      onEdgeClick={(_e,e)=>setEdgeId(e.id)} onPaneClick={()=>setEdgeId('')}
+      isValidConnection={c=>!!connectionPort(graph,{...c,sourceHandle:c.sourceHandle??null,targetHandle:c.targetHandle??null})}
       onConnect={c=>{
-        const ports = availablePorts(graph,c)
-        if (ports.length===1) connect(c,ports[0])
-        else if (ports.length>1) setFrameChoice(c)
+        const port = connectionPort(graph,c)
+        if (port) connect(c,port)
       }} proOptions={{hideAttribution:true}}>
-      {frameChoice && <NodeToolbar nodeId={frameChoice.target} position={Position.Left} isVisible offset={18}>
-        <div className="frame-choice">{availablePorts(graph,frameChoice).map(port=>
-          <button key={port} onClick={()=>connect(frameChoice,port)}>{port==='start_frame'?'首帧':'尾帧'}</button>)}</div>
-      </NodeToolbar>}
       <Background gap={18} size={0.75} color="#becdce"/><Zoom/>
       {activeEdge && edgeTarget && !locked(edgeTarget) && <Panel position="bottom-left"><button className="panel-action" onClick={()=>void perform(async()=>{
         await api(path+'/edges/'+edgeId,'DELETE');setEdgeId('');await refresh()
@@ -166,7 +156,11 @@ function Editor({project,projects,select,onSaved,onCreated}:{
     {(error || offline) && <div className="notice" role="alert">{error || '连接中断，正在重连'}
       {error && <button onClick={()=>{setError('');void refresh()}}>重试</button>}</div>}
     </div>
-    {selected && <Inspector key={selected.id} shot={selected} asset={assets.get(selected.asset_id ?? '')}
+    {selected && graph && <Inspector key={selected.id} shot={selected} asset={assets.get(selected.asset_id ?? '')}
+      references={graph.edges.filter(e=>e.target_node_id===selected.id).flatMap(e=>{
+        const asset = assets.get(graph.nodes.find(n=>n.id===e.source_node_id)?.asset_id ?? '')
+        return asset ? [asset] : []
+      })}
       close={()=>setOpened('')} action={async(suffix,method,body)=>{
         const result=await api<Shot|undefined>(path+'/nodes/'+selected.id+suffix,method,body)
         await refresh()

@@ -28,8 +28,8 @@
 所有连线只传静态图路径（`image` 或 `last_frame`）。`gen_video` 完成后自动导出末帧 PNG 供下游引用。
 
 1. `projects`：`id (TEXT PK)`、`name (TEXT)`、`created_at (DATETIME)`
-2. `nodes`：`id (TEXT PK)`、`project_id (TEXT FK)`、`node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`、`pos_x (REAL)`、`pos_y (REAL)`、`provider (TEXT: 'codex' | 'image_api' | 'video_api')`、`prompt (TEXT)`、`params_json (TEXT)`、`status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`、`error_msg (TEXT)`、`asset_id (TEXT FK NULLABLE)`、`created_at (DATETIME)`
-3. `edges`：`id (TEXT PK)`、`project_id (TEXT FK)`、`source_node_id (TEXT FK)`、`target_node_id (TEXT FK)`、`port_type (TEXT: 'ref_image' | 'start_frame' | 'end_frame')`
+2. `nodes`：`id (TEXT PK)`、`project_id (TEXT FK)`、`node_type (TEXT: 'source_image' | 'gen_image' | 'gen_video')`、`pos_x (REAL)`、`pos_y (REAL)`、`provider (TEXT: 'codex' | 'image_api' | 'video_api' | 'minimax_ref2va')`、`prompt (TEXT)`、`params_json (TEXT)`、`status (TEXT: 'DRAFT' | 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED')`、`error_msg (TEXT)`、`asset_id (TEXT FK NULLABLE)`、`created_at (DATETIME)`
+3. `edges`：`id (TEXT PK)`、`project_id (TEXT FK)`、`source_node_id (TEXT FK)`、`target_node_id (TEXT FK)`、`port_type (TEXT: 'ref_image' | 'start_frame')`
 4. `assets`：`id (TEXT PK)`、`project_id (TEXT FK)`、`media_type (TEXT: 'image' | 'video')`、`file_path (TEXT)`、`thumb_path (TEXT)`、`last_frame_path (TEXT NULLABLE)`、`width (INT)`、`height (INT)`
 
 ## 5. 核心规则
@@ -38,8 +38,8 @@
 
 - `source_image`：本地上传或拖拽入图；无输入；输出 `image`。
 - `gen_image`：输入 `ref_image`（0–N 条已完成节点的图片或视频末帧）、`prompt`、`aspect_ratio`、`provider`（`codex` 或外部生图 API）；输出 `image`。
-- `gen_video`：输入 `start_frame`（0–1 条）、`end_frame`（0–1 条）、`prompt`、`duration`、`provider`（外部视频 API）；输出 `video`（仅预览）和 `last_frame`（可连下游 `ref_image`、`start_frame`、`end_frame`）。
-- 强制保证 DAG 无环；`start_frame` 和 `end_frame` 最多各接 1 条入边。
+- `gen_video`：图生视频，Video API 使用一张 `start_frame` 首帧图，MiniMax 使用 1 至 9 张按连线顺序排列的 `ref_image` 参考图。其他输入包括 `prompt`、`duration`、`provider`（外部视频 API）；输出 `video`（仅预览）和 `last_frame`（可连下游 `ref_image` 或 `start_frame`）。
+- 强制保证 DAG 无环；`start_frame` 最多接 1 条入边。
 
 ### 不可变性与图分支
 

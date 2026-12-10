@@ -82,11 +82,12 @@ class ExternalAPIProvider:
         model = setting("VIDEO_API_MODEL")
         content = [{"type": "text", "text": job.prompt}]
         uploader = self.uploader or (RelayUploader() if os.getenv("ASSET_UPLOAD_URL") else None)
-        for port, path in job.references:
-            url = (uploader.upload(client, path) if uploader else
-                   "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii"))
-            content.append({"type": "image_url", "image_url": {"url": url},
-                            "role": {"start_frame": "first_frame", "end_frame": "last_frame"}[port]})
+        if len(job.references) != 1 or job.references[0][0] != "start_frame":
+            raise ProviderError("图生视频需要一张首帧图片。")
+        path = job.references[0][1]
+        url = (uploader.upload(client, path) if uploader else
+               "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii"))
+        content.append({"type": "image_url", "image_url": {"url": url}, "role": "first_frame"})
         response = client.post(endpoint, headers=headers, json={
             "model": model, "content": content, "duration": job.params.get("duration", 5)})
         response.raise_for_status()

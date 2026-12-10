@@ -32,7 +32,7 @@ def lookup(db, table, key, project_id=None):
 
 def validate_provider(kind, provider):
     allowed = {"source_image": (None,), "gen_image": ("codex", "image_api"),
-               "gen_video": ("video_api",)}
+               "gen_video": ("minimax_ref2va", "video_api")}
     if provider not in allowed[kind]:
         raise HTTPException(422, "Invalid provider for this node type")
 
@@ -46,10 +46,13 @@ def insert_edge(db, project_id, edge: Edge, edge_id):
     source = lookup(db, "nodes", edge.source_node_id, project_id)
     target = lookup(db, "nodes", edge.target_node_id, project_id)
     editable_inputs(target)
-    if target["node_type"] == "gen_video" and target["params_json"].get("video_mode") == "text":
-        raise HTTPException(422, "Text-to-video nodes do not accept image inputs")
     ports = {"source_image": (), "gen_image": ("ref_image",),
-             "gen_video": ("start_frame", "end_frame")}
+             "gen_video": ("start_frame",)}
+    if target["provider"] == "minimax_ref2va":
+        ports["gen_video"] = ("ref_image",)
+        count = db.execute("SELECT count(*) FROM edges WHERE target_node_id=?", (target["id"],)).fetchone()[0]
+        if count >= 9:
+            raise HTTPException(422, "MiniMax 最多支持 9 张参考图。")
     if edge.port_type not in ports[target["node_type"]]:
         raise HTTPException(422, "Invalid target port")
     if source["status"] != "SUCCEEDED" or not source["asset_id"]:
@@ -71,3 +74,14 @@ def insert_edge(db, project_id, edge: Edge, edge_id):
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "Duplicate connection or occupied frame port") from exc
     return lookup(db, "edges", edge_id, project_id)
+
+
+def switch_video_inputs(db, nid, provider):
+    rows = db.execute("SELECT source_node_id FROM edges WHERE target_node_id=?", (nid,)).fetchall()
+    mini = provider == "minimax_ref2va"
+    if not mini and len(rows) > 1:
+        raise HTTPException(422, "此模型仅支持一张首帧图，请先移除多余连线。")
+    if len({row[0] for row in rows}) != len(rows):
+        raise HTTPException(422, "请先移除重复的参考图连线。")
+    db.execute("UPDATE edges SET port_type=? WHERE target_node_id=?",
+               ("ref_image" if mini else "start_frame", nid))

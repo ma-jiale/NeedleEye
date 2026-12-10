@@ -74,7 +74,10 @@ def test_crud_ports_and_atomic_rewire(canvas):
     assert client.post(edges, json=body).status_code == 409
     assert client.put(edge, json={**body, "port_type": "ref_image"}).status_code == 422
     assert client.get(edge).json()["port_type"] == "start_frame"
-    assert client.put(edge, json={**body, "port_type": "end_frame"}).status_code == 200
+    assert client.put(edge, json={**body, "port_type": "end_frame"}).status_code == 422
+    second = node(client, project, "gen_video")
+    assert client.put(edge, json={**body, "target_node_id": second}).status_code == 200
+    assert client.get(edge).json()["target_node_id"] == second
     other = client.post("/api/projects", json={"name": "Other"}).json()["id"]
     foreign = node(client, "/api/projects/" + other, "gen_video")
     assert client.post(edges, json={**body, "target_node_id": foreign}).status_code == 404
@@ -130,21 +133,25 @@ def test_completed_node_and_fork(canvas, tmp_path):
         (src, image), (src, clone["id"])}
 
 
-def test_video_modes(canvas):
+def test_video_requires_one_start_image_and_rejects_removed_modes(canvas):
     client, project = canvas
     nodes = project + "/nodes"
     source = node(client, project, "source_image")
     upload(client, nodes + "/" + source)
+    video = node(client, project, "gen_video")
+    url = nodes + "/" + video
     for mode in ("text", "frames"):
-        created = client.post(nodes, json={"node_type": "gen_video", "params_json": {"video_mode": mode}})
-        assert created.status_code == 201
-        url = nodes + "/" + created.json()["id"]
-        assert client.patch(url, json={"params_json": {"duration": 8}}).json()["params_json"]["video_mode"] == mode
-        for port in ("start_frame", "end_frame"):
-            edge = client.post(project + "/edges", json={"source_node_id": source,
-                               "target_node_id": created.json()["id"], "port_type": port})
-            assert edge.status_code == (422 if mode == "text" else 201)
-        assert client.patch(url, json={"params_json": {"video_mode": "frames" if mode == "text" else "text"}}).status_code == 422
+        params = {"params_json": {"video_mode": mode}}
+        assert client.post(nodes, json={"node_type": "gen_video", **params}).status_code == 422
+        assert client.patch(url, json=params).status_code == 422
+    assert client.post(url + "/generate", json={"prompt": "Pan left"}).status_code == 422
+    edge = {"source_node_id": source, "target_node_id": video}
+    assert client.post(project + "/edges", json={**edge, "port_type": "end_frame"}).status_code == 422
+    assert client.post(project + "/edges", json={**edge, "port_type": "start_frame"}).status_code == 201
+    second = node(client, project, "source_image")
+    upload(client, nodes + "/" + second)
+    assert client.post(project + "/edges", json={**edge, "source_node_id": second,
+                       "port_type": "start_frame"}).status_code == 409
 
 
 def test_cycle_guard(canvas, tmp_path):
@@ -181,3 +188,38 @@ def test_video_final_frame(tmp_path, monkeypatch):
             assert image.format == fmt
             red, _, blue = image.convert("RGB").getpixel((32, 16))
             assert blue > 220 and red < 30
+
+
+def test_minimax_ports_and_limits(canvas):
+    client, project = canvas
+    params = {"video_mode": "ref2va", "duration": 4}
+    url = project + "/nodes"
+    target = client.post(url, json={"node_type": "gen_video", "provider": "minimax_ref2va",
+                                   "params_json": params, "prompt": "A wave"}).json()["id"]
+    assert client.post(f"{url}/{target}/generate", json={}).status_code == 422
+    for index in range(10):
+        src = node(client, project, "source_image")
+        upload(client, url + "/" + src).raise_for_status()
+        edge = {"source_node_id": src, "target_node_id": target}
+        if index == 0:
+            assert client.post(project + "/edges", json={**edge, "port_type": "start_frame"}).status_code == 422
+        r = client.post(project + "/edges", json={**edge, "port_type": "ref_image"})
+        assert r.status_code == (201 if index < 9 else 422)
+    for invalid in ({"duration": 16}, {"steps": 0}, {"short_edge": 0}, {"seed": "9223372036854775808"}, {"quality": "standard"}, {"flow_shift": 0}):
+        assert client.post(f"{url}/{target}/generate", json={"params_json": {**params, **invalid}}).status_code == 422
+    assert client.patch(f"{url}/{target}", json={"provider": "video_api"}).status_code == 422
+
+
+def test_switch_video_model_preserves_the_connected_image(canvas):
+    client, project = canvas
+    nodes = project + "/nodes"
+    src = node(client, project, "source_image")
+    upload(client, nodes + "/" + src).raise_for_status()
+    video = node(client, project, "gen_video")
+    edge = client.post(project + "/edges", json={"source_node_id": src, "target_node_id": video,
+                                                 "port_type": "start_frame"}).json()["id"]
+    for provider, port in [("minimax_ref2va", "ref_image"), ("video_api", "start_frame")]:
+        saved = client.patch(f"{nodes}/{video}", json={"provider": provider, "params_json": {"duration": 5}})
+        assert saved.json()["provider"] == provider
+        link = client.get(project + "/edges/" + edge).json()
+        assert (link["source_node_id"], link["port_type"]) == (src, port)
