@@ -28,11 +28,9 @@ CREATE TABLE IF NOT EXISTS edges (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
     source_node_id TEXT NOT NULL REFERENCES nodes ON DELETE CASCADE,
     target_node_id TEXT NOT NULL REFERENCES nodes ON DELETE CASCADE,
-    port_type TEXT NOT NULL CHECK(port_type IN ('ref_image','start_frame','end_frame')),
+    port_type TEXT NOT NULL CHECK(port_type = 'ref_image'),
     UNIQUE(source_node_id,target_node_id,port_type)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS frame_input ON edges(target_node_id,port_type)
-    WHERE port_type IN ('start_frame','end_frame');
 """
 
 @contextmanager
@@ -55,3 +53,6 @@ def initialize(path: Path):
     with transaction(path, write=True) as db:
         if "display_name" not in {row["name"] for row in db.execute("PRAGMA table_info(nodes)")}:
             db.execute("ALTER TABLE nodes ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
+        db.execute("""UPDATE nodes SET provider='minimax_ref2va',
+                   params_json=json_remove(params_json,'$.video_mode')
+                   WHERE node_type='gen_video' AND provider='video_api'""")

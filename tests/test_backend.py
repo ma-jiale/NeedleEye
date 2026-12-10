@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from backend.database import transaction
+from backend.database import SCHEMA, transaction
 from backend.main import create_app
 from backend.media import video_preview
 
@@ -65,15 +65,15 @@ def test_crud_ports_and_atomic_rewire(canvas):
     src = node(client, project, "source_image")
     video = node(client, project, "gen_video")
     edges = project + "/edges"
-    body = {"source_node_id": src, "target_node_id": video, "port_type": "start_frame"}
+    body = {"source_node_id": src, "target_node_id": video, "port_type": "ref_image"}
     assert client.post(edges, json=body).status_code == 409
     assert upload(client, project + "/nodes/" + src).status_code == 200
     created = client.post(edges, json=body)
     assert created.status_code == 201
     edge = edges + "/" + created.json()["id"]
     assert client.post(edges, json=body).status_code == 409
-    assert client.put(edge, json={**body, "port_type": "ref_image"}).status_code == 422
-    assert client.get(edge).json()["port_type"] == "start_frame"
+    assert client.put(edge, json={**body, "port_type": "start_frame"}).status_code == 422
+    assert client.get(edge).json()["port_type"] == "ref_image"
     assert client.put(edge, json={**body, "port_type": "end_frame"}).status_code == 422
     second = node(client, project, "gen_video")
     assert client.put(edge, json={**body, "target_node_id": second}).status_code == 200
@@ -133,7 +133,7 @@ def test_completed_node_and_fork(canvas, tmp_path):
         (src, image), (src, clone["id"])}
 
 
-def test_video_requires_one_start_image_and_rejects_removed_modes(canvas):
+def test_video_requires_references_and_rejects_removed_modes(canvas):
     client, project = canvas
     nodes = project + "/nodes"
     source = node(client, project, "source_image")
@@ -147,11 +147,11 @@ def test_video_requires_one_start_image_and_rejects_removed_modes(canvas):
     assert client.post(url + "/generate", json={"prompt": "Pan left"}).status_code == 422
     edge = {"source_node_id": source, "target_node_id": video}
     assert client.post(project + "/edges", json={**edge, "port_type": "end_frame"}).status_code == 422
-    assert client.post(project + "/edges", json={**edge, "port_type": "start_frame"}).status_code == 201
+    assert client.post(project + "/edges", json={**edge, "port_type": "ref_image"}).status_code == 201
     second = node(client, project, "source_image")
     upload(client, nodes + "/" + second)
     assert client.post(project + "/edges", json={**edge, "source_node_id": second,
-                       "port_type": "start_frame"}).status_code == 409
+                       "port_type": "ref_image"}).status_code == 201
 
 
 def test_cycle_guard(canvas, tmp_path):
@@ -210,16 +210,20 @@ def test_minimax_ports_and_limits(canvas):
     assert client.patch(f"{url}/{target}", json={"provider": "video_api"}).status_code == 422
 
 
-def test_switch_video_model_preserves_the_connected_image(canvas):
-    client, project = canvas
-    nodes = project + "/nodes"
-    src = node(client, project, "source_image")
-    upload(client, nodes + "/" + src).raise_for_status()
-    video = node(client, project, "gen_video")
-    edge = client.post(project + "/edges", json={"source_node_id": src, "target_node_id": video,
-                                                 "port_type": "start_frame"}).json()["id"]
-    for provider, port in [("minimax_ref2va", "ref_image"), ("video_api", "start_frame")]:
-        saved = client.patch(f"{nodes}/{video}", json={"provider": provider, "params_json": {"duration": 5}})
-        assert saved.json()["provider"] == provider
-        link = client.get(project + "/edges/" + edge).json()
-        assert (link["source_node_id"], link["port_type"]) == (src, port)
+def test_restart_preserves_legacy_video_and_both_frame_connections(tmp_path):
+    with transaction(tmp_path / "canvas.sqlite3", write=True) as db:
+        db.executescript(SCHEMA.replace("port_type = 'ref_image'",
+                                       "port_type IN ('ref_image','start_frame','end_frame')"))
+        db.execute("INSERT INTO projects(id,name) VALUES('p','Film')")
+        for nid, kind, provider in [('s','source_image',None), ('v','gen_video','video_api')]:
+            db.execute("""INSERT INTO nodes(id,project_id,node_type,pos_x,pos_y,provider,prompt,params_json)
+                          VALUES(?,'p',?,0,0,?,'pan','{}')""", (nid,kind,provider))
+        for port in ('start_frame','end_frame'):
+            db.execute("INSERT INTO edges VALUES(?,'p','s','v',?)", (port,port))
+    for _ in range(2):
+        with TestClient(create_app(tmp_path)) as client:
+            graph = client.get("/api/projects/p").json()
+            assert graph["nodes"][1]["provider"] == "minimax_ref2va"
+            assert graph["nodes"][1]["prompt"] == "pan"
+            assert [(e["id"], e["port_type"]) for e in graph["edges"]] == [
+                ("start_frame","ref_image"), ("end_frame","ref_image")]

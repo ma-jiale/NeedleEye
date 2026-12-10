@@ -29,13 +29,11 @@ cp .env.example .env
 
 *(Windows PowerShell: `Copy-Item .env.example .env`)*
 
-Fill in the provider endpoints, API keys, and model names you plan to use in `.env`. Optional runtime overrides include `CODEX_BINARY`, `FFMPEG_BINARY`, and `ASSET_UPLOAD_URL` (if your video provider requires public HTTPS URLs instead of data URLs).
+Set `MINIMAX_BASE_URL` in the backend's `.env` to the HTTP or HTTPS address of your video service, for example `http://127.0.0.1:8000`. Replace the example port with the actual port. Include any deployment path prefix, stopping before `/v1/videos`. In a container, use the service address reachable from the backend container. Restart NeedleEye after editing the file.
 
-### Remote MiniMax reference-image video
+### Local MiniMax reference-image video
 
-The MiniMax node connects directly to `https://ixd.sjtu.edu.cn/motionAPI`. To use another gateway, set `MOTIONAPI_BASE_URL` in the local backend’s `.env` and restart the backend.
-
-On the canvas, choose **添加节点 → 图生视频**. Select **MiniMax** under **模型** and save. Connect one to nine image outputs or video last frames to its reference input. Use `<Picture 1>`, `<Picture 2>` and so on in connection order. For a first run, select 4 seconds, 480 px and 8 steps. Click **生成** to upload the images through HTTPS. The backend polls the remote job, saves the video in the local project and extracts its final frame for downstream shots. The existing Seedance nodes use their own provider settings.
+Choose **添加节点 → 图生视频** and connect one to nine image outputs or video last frames. Use `<Picture 1>`, `<Picture 2>` and so on in connection order. The backend submits `MiniMax/MiniMax-H3` jobs with task `ref2va` to `POST /v1/videos`, polls `GET /v1/videos/{id}` and downloads the completed MP4 from `GET /v1/videos/{id}/content`. Reference images are sent as PNG data URLs, with oversized uploads resized in memory.
 
 The reference-image node accepts durations from 4 to 15 seconds, including fractions. The model aligns them to its 24 fps frame grid. Choose a finite aspect ratio or `auto` (16:9), a positive short edge (768 px is the model recipe), and a positive inference step count (50 is the base model default). The node starts with the tested 480 px / 8-step preset.
 

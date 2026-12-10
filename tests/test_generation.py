@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import httpx
 import imageio_ffmpeg
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -19,6 +20,7 @@ from backend.providers import codex_cli
 from backend.providers.base import Generation, ProviderError
 from backend.providers.codex_cli import CodexProvider
 from backend.providers.external_api import ExternalAPIProvider
+from backend.providers.minimax import MiniMaxRef2VAProvider
 
 
 def png():
@@ -30,9 +32,7 @@ def png():
 def test_pipeline(tmp_path, monkeypatch):
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     monkeypatch.setenv("FFMPEG_BINARY", ffmpeg)
-    monkeypatch.setenv("VIDEO_API_BASE_URL", "https://video.test/v3")
-    monkeypatch.setenv("VIDEO_API_KEY", "test-key")
-    monkeypatch.setenv("VIDEO_API_MODEL", "test-model")
+    monkeypatch.setenv("MINIMAX_BASE_URL", "http://127.0.0.1:8088")
     sample = tmp_path / "clip.mp4"
     subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
                     "color=blue:s=48x32:r=2:d=1", "-c:v", "mpeg4", str(sample)], check=True)
@@ -58,18 +58,18 @@ def test_pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(codex_cli, "subprocess", SimpleNamespace(run=exec_cli, DEVNULL=subprocess.DEVNULL))
     submitted = []
     def transport(request):
-        if request.url.host == "cdn.test":
-            assert "authorization" not in request.headers
+        assert request.url.host == "127.0.0.1" and request.url.port == 8088
+        if request.url.path == "/v1/videos/shot/content":
             return httpx.Response(200, content=sample.read_bytes())
-        assert request.headers["Authorization"] == "Bearer test-key"
         if request.method == "POST":
-            assert request.url.path.endswith("/contents/generations/tasks")
+            assert request.url.path == "/v1/videos"
             submitted.append(json.loads(request.content))
             return httpx.Response(200, json={"id": "shot"})
-        return httpx.Response(200, json={"status":"succeeded", "content":{"video_url":"https://cdn.test/clip"}})
+        assert request.url.path == "/v1/videos/shot"
+        return httpx.Response(200, json={"status":"completed"})
 
-    video = ExternalAPIProvider(transport=httpx.MockTransport(transport))
-    app = create_app(tmp_path, providers={"codex": CodexProvider(), "video_api": video})
+    video = MiniMaxRef2VAProvider(transport=httpx.MockTransport(transport))
+    app = create_app(tmp_path, providers={"codex": CodexProvider(), "minimax_ref2va": video})
     with TestClient(app) as client:
         pid = client.post("/api/projects", json={"name":"Film"}).json()["id"]
         root = "/api/projects/" + pid
@@ -98,12 +98,11 @@ def test_pipeline(tmp_path, monkeypatch):
         generate(fork)
         assert calls[0][0] == calls[1][0] and calls[0][1] != calls[1][1]
         motion = node("gen_video")
-        connect(fork, motion, "start_frame")
+        connect(fork, motion, "ref_image")
         asset_id = generate(motion)
-        payload = submitted[0]["content"]
-        assert [item["role"] for item in payload[1:]] == ["first_frame"]
-        assert payload[1]["image_url"]["url"].endswith(base64.b64encode(calls[1][1].read_bytes()).decode())
-        assert all(item["image_url"]["url"].startswith("data:image/png;base64,") for item in payload[1:])
+        condition, = submitted[0]["conditions"]
+        assert condition == {"type":"image", "role":"reference", "uri":"data:image/png;base64," +
+                             base64.b64encode(calls[1][1].read_bytes()).decode()}
         asset = next(a for a in client.get(root).json()["assets"] if a["id"] == asset_id)
         assert client.get(asset["file_path"]).content == sample.read_bytes()
         assert client.get(asset["thumb_path"]).headers["content-type"] == "image/webp"
@@ -166,9 +165,7 @@ def test_busy_failure_and_retry(tmp_path):
 
 
 def test_minimax_upload_poll_download(tmp_path, monkeypatch):
-    from backend.providers.minimax import MiniMaxRef2VAProvider
-
-    monkeypatch.setenv("MOTIONAPI_BASE_URL", "https://gateway.test/motionAPI/")
+    monkeypatch.setenv("MINIMAX_BASE_URL", "http://127.0.0.1:8088/motionAPI/")
     first, second = tmp_path / "first.png", tmp_path / "second.png"
     first.write_bytes(b"first image")
     second.write_bytes(b"second image")
@@ -201,3 +198,28 @@ def test_minimax_upload_poll_download(tmp_path, monkeypatch):
     assert requests == [("POST", "/motionAPI/v1/videos"), ("GET", "/motionAPI/v1/videos/abc"),
                         ("GET", "/motionAPI/v1/videos/abc/content")]
     assert output.read_bytes() == b"sample video"
+
+
+def test_minimax_compresses_nine_uploads_without_changing_the_source_and_explains_413(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINIMAX_BASE_URL", "http://127.0.0.1:8088")
+    path = tmp_path / "reference.png"
+    Image.effect_noise((800, 400), 100).save(path)
+    original = path.read_bytes()
+
+    def reject(request):
+        assert len(request.content) < 1024 * 1024
+        conditions = json.loads(request.content)["conditions"]
+        assert len(conditions) == 9
+        for item in conditions:
+            data = base64.b64decode(item["uri"].split(",")[1])
+            with Image.open(BytesIO(data)) as image:
+                assert image.format == "PNG"
+                assert 0 < image.width < 800
+                assert abs(image.width - 2 * image.height) <= 2
+        return httpx.Response(413)
+
+    provider = MiniMaxRef2VAProvider(transport=httpx.MockTransport(reject))
+    job = Generation("test", {}, [("ref_image", path)] * 9, tmp_path / "clip.mp4")
+    with pytest.raises(ProviderError, match="过大的生成请求（HTTP 413）"):
+        provider.generate(job)
+    assert path.read_bytes() == original

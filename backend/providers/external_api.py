@@ -1,10 +1,7 @@
 import base64
 import os
-import time
 from contextlib import ExitStack
-from pathlib import Path
-from typing import Protocol
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -16,21 +13,6 @@ def setting(name: str):
     if not value:
         raise ProviderError(f"缺少 {name}，请在项目 .env 中配置并重启服务。")
     return value
-
-
-class AssetUploader(Protocol):
-    def upload(self, client: httpx.Client, path: Path) -> str: ...
-
-
-class RelayUploader:
-    def upload(self, client: httpx.Client, path: Path) -> str:
-        with path.open("rb") as stream:
-            response = client.post(setting("ASSET_UPLOAD_URL"), files={"file": (path.name, stream, "image/png")})
-        response.raise_for_status()
-        url = response.json()["url"]
-        if urlsplit(url).scheme != "https":
-            raise ProviderError("上传服务须返回 HTTPS 素材地址。")
-        return url
 
 
 def download(client, url, output):
@@ -45,16 +27,12 @@ def download(client, url, output):
 
 
 class ExternalAPIProvider:
-    def __init__(self, *, uploader: AssetUploader | None = None, transport=None):
-        self.uploader = uploader
+    def __init__(self, *, transport=None):
         self.transport = transport
 
     def generate(self, job: Generation) -> None:
         with httpx.Client(transport=self.transport, timeout=120) as client:
-            if job.output.suffix == ".png":
-                self.image(client, job)
-            else:
-                self.video(client, job)
+            self.image(client, job)
 
     def image(self, client, job):
         base = setting("IMAGE_API_BASE_URL").rstrip("/")
@@ -75,32 +53,3 @@ class ExternalAPIProvider:
             job.output.write_bytes(base64.b64decode(image["b64_json"], validate=True))
         else:
             download(client, image["url"], job.output)
-
-    def video(self, client, job):
-        endpoint = setting("VIDEO_API_BASE_URL").rstrip("/") + "/contents/generations/tasks"
-        headers = {"Authorization": "Bearer " + setting("VIDEO_API_KEY")}
-        model = setting("VIDEO_API_MODEL")
-        content = [{"type": "text", "text": job.prompt}]
-        uploader = self.uploader or (RelayUploader() if os.getenv("ASSET_UPLOAD_URL") else None)
-        if len(job.references) != 1 or job.references[0][0] != "start_frame":
-            raise ProviderError("图生视频需要一张首帧图片。")
-        path = job.references[0][1]
-        url = (uploader.upload(client, path) if uploader else
-               "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii"))
-        content.append({"type": "image_url", "image_url": {"url": url}, "role": "first_frame"})
-        response = client.post(endpoint, headers=headers, json={
-            "model": model, "content": content, "duration": job.params.get("duration", 5)})
-        response.raise_for_status()
-        task_url = endpoint + "/" + quote(response.json()["id"], safe="")
-        deadline = time.monotonic() + 900
-        while time.monotonic() < deadline:
-            poll = client.get(task_url, headers=headers)
-            poll.raise_for_status()
-            task = poll.json()
-            if task["status"] == "succeeded":
-                download(client, task["content"]["video_url"], job.output)
-                return
-            if task["status"] not in ("queued", "running", "pending"):
-                raise ProviderError("视频服务返回失败或取消状态，请检查模型和输入参数。")
-            time.sleep(2)
-        raise ProviderError("等待视频生成结果超时。")

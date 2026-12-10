@@ -34,16 +34,10 @@ def queue_generation(db, workspace: Path, pid, nid):
         refs.append((row["port_type"], path))
     params = node["params_json"]
     video = node["node_type"] == "gen_video"
-    if node["provider"] == "minimax_ref2va":
+    if video:
         if not 1 <= len(refs) <= 9:
             raise HTTPException(422, "MiniMax 需要 1 到 9 张参考图。")
         params = validate_settings(params)
-    elif video:
-        if len(refs) != 1 or refs[0][0] != "start_frame":
-            raise HTTPException(422, "请连接一张图片作为首帧。")
-        duration = params.get("duration", 5)
-        if type(duration) is not int or duration < 1:
-            raise HTTPException(422, "视频时长须为正整数。")
     suffix = ".mp4" if video else ".png"
     output = (workspace / f"project_{pid}" / "assets" / (new_id() + suffix)).resolve()
     db.execute("UPDATE nodes SET status='QUEUED',error_msg=NULL WHERE id=?", (nid,))
