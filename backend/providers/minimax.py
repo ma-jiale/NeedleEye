@@ -16,10 +16,6 @@ class MiniMaxRef2VAProvider:
 
     def generate(self, job: Generation) -> None:
         base = os.getenv("MOTIONAPI_BASE_URL", "https://ixd.sjtu.edu.cn/motionAPI").rstrip("/")
-        username = os.getenv("MOTIONAPI_USERNAME")
-        password = os.getenv("MOTIONAPI_PASSWORD")
-        if not username or not password:
-            raise ProviderError("请在 NeedleEye 的 .env 中配置 MOTIONAPI_USERNAME 和 MOTIONAPI_PASSWORD。")
         if urlsplit(base).scheme != "https":
             raise ProviderError("MotionAPI 地址须使用 HTTPS。")
 
@@ -40,7 +36,7 @@ class MiniMaxRef2VAProvider:
             "flow_shift": settings.flow_shift, "audio_flow_shift": settings.audio_flow_shift,
             "imgvid_cond_noise_aug_for_inference": settings.imgvid_cond_noise_aug_for_inference,
         }
-        with httpx.Client(auth=(username, password), transport=self.transport, timeout=120) as client:
+        with httpx.Client(transport=self.transport, timeout=120) as client:
             jobs_url = base + "/v1/videos"
             response = client.post(jobs_url, json=payload)
             response.raise_for_status()

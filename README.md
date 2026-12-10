@@ -40,7 +40,7 @@ Fill in the provider endpoints, API keys, and model names you plan to use in `.e
 
 ### Remote MiniMax reference-image video
 
-Copy the MotionAPI fields from `.env.example` into the local backend’s `.env`. Set `MOTIONAPI_BASE_URL=https://ixd.sjtu.edu.cn/motionAPI` and enter the gateway’s Basic Auth username and password. Restart the local backend after updating its environment.
+The MiniMax node connects directly to `https://ixd.sjtu.edu.cn/motionAPI`. To use another gateway, set `MOTIONAPI_BASE_URL` in the local backend’s `.env` and restart the backend.
 
 On the canvas, choose **添加节点 → 参考图生视频 · MiniMax**. Connect one to nine image outputs or video last frames to its reference input. Use `<Picture 1>`, `<Picture 2>` and so on in connection order. For a first run, select 4 seconds, 480 px and 8 steps. Click **生成** to upload the images through HTTPS. The backend polls the remote job, saves the video in the local project and extracts its final frame for downstream shots. The existing Seedance nodes use their own provider settings.
 

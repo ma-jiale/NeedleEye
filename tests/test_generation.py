@@ -169,8 +169,6 @@ def test_minimax_upload_poll_download(tmp_path, monkeypatch):
     from backend.providers.minimax import MiniMaxRef2VAProvider
 
     monkeypatch.setenv("MOTIONAPI_BASE_URL", "https://gateway.test/motionAPI/")
-    monkeypatch.setenv("MOTIONAPI_USERNAME", "artist")
-    monkeypatch.setenv("MOTIONAPI_PASSWORD", "test-pass")
     first, second = tmp_path / "first.png", tmp_path / "second.png"
     first.write_bytes(b"first image")
     second.write_bytes(b"second image")
@@ -178,7 +176,7 @@ def test_minimax_upload_poll_download(tmp_path, monkeypatch):
     requests = []
 
     def respond(request):
-        assert request.headers["Authorization"] == "Basic " + base64.b64encode(b"artist:test-pass").decode()
+        assert "authorization" not in request.headers
         requests.append((request.method, request.url.path))
         if request.method == "POST":
             payload = json.loads(request.content)

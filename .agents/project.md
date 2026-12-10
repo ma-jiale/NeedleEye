@@ -75,7 +75,7 @@ All graph edges transmit **static image paths** (`image` or `last_frame`). A `ge
 * Implement `ExternalAPIProvider` using a clean adapter pattern (e.g., an OpenAI/Flux-compatible image endpoint + an async polling video generation endpoint), configured via `.env` (`IMAGE_API_KEY`, `IMAGE_API_BASE_URL`, `VIDEO_API_KEY`, `VIDEO_API_BASE_URL`).
 * Include a pluggable `AssetUploader` hook (e.g., S3/OSS or a temporary file relay) to automatically convert local reference image paths into public HTTPS URLs when required by cloud model APIs.
 
-* The MiniMax adapter sends the reference images to MotionAPI over HTTPS, polls the remote job, and downloads the completed video into the local project. Gateway credentials are read from the backend environment.
+* The MiniMax adapter sends the reference images to MotionAPI over HTTPS, polls the remote job, and downloads the completed video into the local project. The optional `MOTIONAPI_BASE_URL` setting overrides the gateway address.
 
 ### E. Canvas Performance Guardrail
 
